@@ -1,13 +1,20 @@
 # Beat Surgeon for Quest
 
-A standalone Quest port of [Beat Surgeon](https://github.com/PhoenixtBlaze/BeatSurgeon) by **PhoenixBlaze0**, for Beat Saber **1.40.8**. Your Twitch chat gets to mess with your gameplay.
+A standalone Quest port of [Beat Surgeon](https://github.com/PhoenixtBlaze/BeatSurgeon) by **PhoenixBlaze0**, for Beat Saber **1.40.8**, **1.45.3** and **1.47**. Your Twitch chat gets to mess with your gameplay.
 
 The idea, the effects and their settings are Phoenix's work. If you enjoy it, support him on [Twitch](https://www.twitch.tv/phoenixblaze0). Ported by iamgage.
 
 ## Install
 
-1. Mod Beat Saber 1.40.8 with ModsBeforeFriday.
-2. Download `BeatSurgeon-Quest-1.40.8.qmod` from [Releases](https://github.com/iamgage/Beat-Surgeon-Quest-/releases) and upload it there. It installs what it needs by itself.
+1. Mod Beat Saber with ModsBeforeFriday.
+2. Download the file for your game version from [Releases](https://github.com/iamgage/Beat-Surgeon-Quest-/releases) and upload it there. It installs what it needs by itself.
+
+   | Beat Saber | File |
+   | --- | --- |
+   | 1.40.8 | `BeatSurgeon-Quest-1.40.8.qmod` |
+   | 1.45.3 | `BeatSurgeon-Quest-1.45.3.qmod` |
+   | 1.47 | `BeatSurgeon-Quest-1.47.0.qmod` |
+
 3. In game, open **Beat Surgeon** in the mods menu on the left. Under **Live Services**, press the channel box, type your Twitch channel and press **Done**. Chat commands need no login.
 
 No stream? Turn on **Try every effect in the next map** under **Settings** and play any unranked map.
@@ -30,7 +37,7 @@ Faster and super fast start switched off, like on PC. Commands are blocked on ma
 
 ## Stream events
 
-Bits, subs, gift subs and raids show up by themselves once you are connected to your chat: names float past and your next cuts spray sparkles. Events that arrive in the menu or on a ranked map wait for your next unranked map.
+Bits, subs, gift subs and raids show up by themselves once you are connected to your chat: your next cuts spray sparkles, and names float past for subs and raids. Events that arrive in the menu or on a ranked map wait for your next unranked map.
 
 Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
 
@@ -45,3 +52,7 @@ YouTube chat, the Patreon login and Multiplayer+.
 The icons and the menu design are from Beat Surgeon for PC by PhoenixBlaze0.
 
 Checking supporter passes uses [ed25519](https://github.com/orlp/ed25519) by Orson Peters.
+
+## Building
+
+`tools/setup.sh 1.45.3` prepares the folder for one game version. All versions share the same source, their libraries are listed in `versions`. The GitHub workflow builds all of them and attaches one file for each to a release.
