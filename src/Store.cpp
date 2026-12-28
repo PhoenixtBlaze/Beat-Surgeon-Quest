@@ -2,7 +2,6 @@
 
 #include "Store.hpp"
 
-#include <dlfcn.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <sys/stat.h>
@@ -14,6 +13,8 @@
 #include <vector>
 
 #include "main.hpp"
+
+extern JavaVM* modloader_jvm; // from scotland2
 
 namespace Surgeon::Store {
     namespace {
@@ -30,21 +31,7 @@ namespace Surgeon::Store {
             text.clear();
         }
 
-        JavaVM* Vm() {
-            static JavaVM* vm = []() -> JavaVM* {
-                JavaVM* found = nullptr;
-                jsize count = 0;
-                auto get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
-                if (!get) {
-                    if (void* art = dlopen("libart.so", RTLD_NOW))
-                        get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(art, "JNI_GetCreatedJavaVMs");
-                }
-                if (get)
-                    get(&found, 1, &count);
-                return count > 0 ? found : nullptr;
-            }();
-            return vm;
-        }
+        JavaVM* Vm() { return modloader_jvm; }
 
         JNIEnv* Env() {
             auto vm = Vm();

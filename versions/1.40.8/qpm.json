@@ -24,7 +24,7 @@
   "dependencies": [
     {
       "id": "beatsaber-hook",
-      "versionRange": "=6.4.4",
+      "versionRange": "=6.4.2",
       "additionalData": {}
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "id": "custom-types",
-      "versionRange": "=0.18.4",
+      "versionRange": "=0.18.3",
       "additionalData": {}
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "id": "metacore",
-      "versionRange": "=1.6.3",
+      "versionRange": "=1.6.2",
       "additionalData": {}
     },
     {

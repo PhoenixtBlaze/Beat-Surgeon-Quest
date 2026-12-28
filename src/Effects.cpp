@@ -104,7 +104,7 @@ namespace Surgeon::Effects {
 
         // False for objects the game has destroyed too, which a plain pointer check misses
         template <class T>
-        bool Alive(T* object) { return object && UnityW<T>(object).isAlive(); }
+        bool Alive(T* object) { return object && static_cast<bool>(UnityW<T>(object)); }
 
         void FreeBomb(GameObject*& bomb) {
             if (Alive(bomb)) {
