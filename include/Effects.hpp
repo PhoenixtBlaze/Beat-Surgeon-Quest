@@ -1,0 +1,39 @@
+#pragma once
+
+#include <string>
+
+#include "Config.hpp"
+
+#include "GlobalNamespace/AudioTimeSyncController.hpp"
+#include "GlobalNamespace/ColorNoteVisuals.hpp"
+#include "GlobalNamespace/GameNoteController.hpp"
+#include "GlobalNamespace/NoteControllerBase.hpp"
+#include "UnityEngine/Color.hpp"
+#include "UnityEngine/Vector3.hpp"
+
+// The effects themselves. Main thread only.
+namespace Surgeon::Effects {
+    bool InMap();
+    bool Multiplayer();
+
+    // Each returns false when it can't start. Seconds only count while the song plays.
+    bool Rainbow(float seconds = 30);
+    bool NoteColor(UnityEngine::Color left, UnityEngine::Color right, float seconds = 30);
+    bool Disappear(float seconds = 30);
+    bool Ghost(float seconds = 30);
+    bool Bomb(std::string const& text);
+    bool Speed(Command which, float seconds = 30);
+    bool Flashbang();
+
+    // Shows every effect in turn in the next map, to try them without a chat
+    extern bool demo;
+
+    // Called by the hooks
+    void MapLoaded();
+    void MapEnded(GlobalNamespace::AudioTimeSyncController* audio);
+    void BeforeFrame(GlobalNamespace::AudioTimeSyncController* audio);
+    void AfterFrame(GlobalNamespace::AudioTimeSyncController* audio);
+    void NoteAppeared(GlobalNamespace::ColorNoteVisuals* visuals, GlobalNamespace::NoteControllerBase* note);
+    void NoteGone(GlobalNamespace::ColorNoteVisuals* visuals);
+    void NoteCut(GlobalNamespace::GameNoteController* note, UnityEngine::Vector3 where);
+}

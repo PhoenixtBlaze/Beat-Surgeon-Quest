@@ -1,0 +1,220 @@
+// Based on the chat reader of iamgage's TwitchBSR.
+
+#include "Twitch.hpp"
+
+#include <netdb.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <random>
+#include <thread>
+
+#include "Chat.hpp"
+#include "main.hpp"
+
+namespace Surgeon::Twitch {
+    namespace {
+        std::atomic<int> turn = 0; // a new connection makes the old one stop
+        std::mutex lock;
+        std::string status = "Not connected";
+        int openSocket = -1;
+
+        void Say(int mine, std::string text) {
+            {
+                std::lock_guard guard(lock);
+                if (mine != turn)
+                    return;
+                status = std::move(text);
+            }
+            Later(RefreshMenus);
+        }
+
+        bool Send(int s, std::string const& data) {
+            size_t at = 0;
+            while (at < data.size()) {
+                ssize_t sent = send(s, data.data() + at, data.size() - at, MSG_NOSIGNAL);
+                if (sent <= 0)
+                    return false;
+                at += (size_t) sent;
+            }
+            return true;
+        }
+
+        std::map<std::string, std::string> Tags(std::string const& raw) {
+            std::map<std::string, std::string> tags;
+            for (size_t at = 0; at < raw.size();) {
+                size_t end = std::min(raw.find(';', at), raw.size());
+                auto pair = raw.substr(at, end - at);
+                if (auto eq = pair.find('='); eq != std::string::npos)
+                    tags[pair.substr(0, eq)] = pair.substr(eq + 1);
+                at = end + 1;
+            }
+            return tags;
+        }
+
+        void Read(std::string const& line) {
+            size_t command = line.find(" PRIVMSG #");
+            size_t start = command == std::string::npos ? command : line.find(" :", command);
+            if (start == std::string::npos)
+                return;
+            std::map<std::string, std::string> tags;
+            size_t prefix = 0;
+            if (line[0] == '@') {
+                size_t space = line.find(' ');
+                tags = Tags(line.substr(1, space - 1));
+                prefix = space + 1;
+            }
+            Message m;
+            m.text = line.substr(start + 2);
+            m.user = tags["display-name"];
+            if (m.user.empty()) {
+                size_t bang = line.find('!', prefix);
+                if (line[prefix] == ':' && bang != std::string::npos)
+                    m.user = line.substr(prefix + 1, bang - prefix - 1);
+            }
+            auto badges = "," + tags["badges"];
+            m.broadcaster = badges.find(",broadcaster/") != std::string::npos;
+            m.mod = tags["mod"] == "1" || badges.find(",moderator/") != std::string::npos || badges.find(",lead_moderator/") != std::string::npos;
+            m.vip = badges.find(",vip/") != std::string::npos;
+            m.sub = tags["subscriber"] == "1" || badges.find(",founder/") != std::string::npos;
+            if (m.text.find('!') != std::string::npos)
+                Later([m]() { Chat::Handle(m); });
+        }
+
+        int Dial() {
+            addrinfo hints{}, *found = nullptr;
+            hints.ai_socktype = SOCK_STREAM;
+            hints.ai_family = AF_UNSPEC;
+            if (getaddrinfo("irc.chat.twitch.tv", "6667", &hints, &found) != 0)
+                return -1;
+            int s = -1;
+            for (auto at = found; at; at = at->ai_next) {
+                s = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
+                if (s < 0)
+                    continue;
+                timeval wait{60, 0};
+                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
+                setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof wait);
+                if (connect(s, at->ai_addr, at->ai_addrlen) == 0)
+                    break;
+                close(s);
+                s = -1;
+            }
+            freeaddrinfo(found);
+            return s;
+        }
+
+        // Reads until the connection drops. True when it had joined the channel.
+        bool Listen(int s, std::string const& channel, int mine) {
+            std::mt19937 random(std::random_device{}());
+            if (!Send(s, "CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan" + std::to_string(10000 + random() % 80000) + "\r\nJOIN #" + channel + "\r\n"))
+                return false;
+            bool joined = false, asked = false;
+            std::string buffer;
+            char part[4096];
+            while (mine == turn) {
+                ssize_t got = recv(s, part, sizeof part, 0);
+                if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !asked) {
+                    // a quiet chat is normal, so ask Twitch if it is still there before giving up on it
+                    if (!Send(s, "PING :surgeon\r\n"))
+                        break;
+                    asked = true;
+                    continue;
+                }
+                if (got <= 0)
+                    break;
+                asked = false;
+                buffer.append(part, (size_t) got);
+                for (size_t end; (end = buffer.find("\r\n")) != std::string::npos; buffer.erase(0, end + 2)) {
+                    auto line = buffer.substr(0, end);
+                    if (line.empty())
+                        continue;
+                    if (line.starts_with("PING"))
+                        Send(s, "PONG" + line.substr(4) + "\r\n");
+                    else if (!joined && line.find(" ROOMSTATE #") != std::string::npos) { // only sent for channels that exist
+                        joined = true;
+                        logger.info("Reading the chat of {}", channel);
+                        Say(mine, "Reading the chat of " + channel);
+                    } else if (line.starts_with(":tmi.twitch.tv RECONNECT"))
+                        return joined;
+                    else
+                        Read(line);
+                }
+                if (buffer.size() > 65536)
+                    break;
+            }
+            return joined;
+        }
+
+        void Run(std::string channel, int mine) {
+            int wait = 2;
+            while (mine == turn) {
+                int s = Dial();
+                if (s >= 0) {
+                    bool current;
+                    {
+                        std::lock_guard guard(lock);
+                        current = mine == turn;
+                        if (current)
+                            openSocket = s;
+                    }
+                    if (current && Listen(s, channel, mine))
+                        wait = 2;
+                    std::lock_guard guard(lock);
+                    if (openSocket == s)
+                        openSocket = -1;
+                    close(s);
+                }
+                if (mine != turn)
+                    return;
+                Say(mine, "Trying to reach the chat of " + channel);
+                for (int i = 0; i < wait * 10 && mine == turn; i++)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                wait = std::min(wait * 2, 30);
+            }
+        }
+
+        int Stop(std::string text) {
+            std::lock_guard guard(lock);
+            int mine = ++turn;
+            if (openSocket >= 0)
+                shutdown(openSocket, SHUT_RDWR); // wakes the old thread, which closes it
+            openSocket = -1;
+            status = std::move(text);
+            return mine;
+        }
+    }
+
+    std::string Clean(std::string text) {
+        std::erase_if(text, [](unsigned char c) { return std::isspace(c) || c == '@' || c == '#'; });
+        while (!text.empty() && text.back() == '/')
+            text.pop_back();
+        text = text.substr(text.rfind('/') + 1);
+        text = text.substr(0, text.find('?'));
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+        bool fits = text.size() >= 2 && text.size() <= 25 && std::all_of(text.begin(), text.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+        return fits ? text : "";
+    }
+
+    void Connect(std::string const& channel) {
+        int mine = Stop("Connecting to " + channel);
+        std::thread([channel, mine]() { Guard("Reading chat", [&]() { Run(channel, mine); }); }).detach();
+        RefreshMenus();
+    }
+
+    void Disconnect() {
+        Stop("Not connected");
+        RefreshMenus();
+    }
+
+    std::string Status() {
+        std::lock_guard guard(lock);
+        return status;
+    }
+}
