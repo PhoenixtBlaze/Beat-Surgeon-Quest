@@ -138,6 +138,7 @@ namespace Surgeon::Store {
         }
 
         bool Write(char const* path, std::string const& blob) {
+            mkdir("/data/data/com.beatgames.beatsaber/files", 0700); // not there on a clean install
             int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
             if (fd < 0)
                 return false;
