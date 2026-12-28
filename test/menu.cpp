@@ -22,6 +22,7 @@ namespace Surgeon {
 namespace Surgeon::Ui {
     struct Spot { int id; };
     static int count = 0;
+    static std::map<std::string, std::function<void()>> keys;
     static Node Make() { return new Spot{++count}; }
     static std::string Quote(std::string const& s) { std::string o = "\""; for (char c : s) if (c == '"') o += "\\\""; else o += c; return o + "\""; }
     static void Put(char const* kind, Node page, float x, float y, float w, float h, std::string text = "", std::string more = "") { printf("{\"kind\":\"%s\",\"page\":%d,\"x\":%g,\"y\":%g,\"w\":%g,\"h\":%g,\"text\":%s%s}\n", kind, page->id, x, y, w, h, Quote(text).c_str(), more.c_str()); }
@@ -33,7 +34,8 @@ namespace Surgeon::Ui {
     void Image(Node p, float x, float y, float s, Icon icon) { Put("image", p, x, y, s, s, "", ",\"icon\":" + std::to_string(icon) + ",\"on\":0"); }
     void Toggle(Node p, float x, float y, float w, std::string const& l, Flag on, std::function<void(bool)>, std::string const&) { Put("toggle", p, x, y, w, 7, l, ",\"on\":" + std::to_string(on())); }
     void Stepper(Node p, float x, float y, float w, std::string const& l, int, int, int, std::function<int()> v, std::function<void(int)>) { Put("stepper", p, x, y, w, 7, l, ",\"value\":" + std::to_string(v())); }
-    void Field(Node p, float x, float y, float w, std::string const& v, std::function<void(std::string)>) { Put("field", p, x, y, w, 8, v); }
+    void Field(Node p, float x, float y, float w, Words v, std::function<void()>) { Put("field", p, x, y, w, 8, v()); }
+    void Key(Node p, float x, float y, float w, float h, std::string const& t, std::function<void()> press) { Put("key", p, x, y, w, h, t); keys[t] = press; }
     void Tabs(Node p, float x, float y, float w, std::vector<std::string> const& names, std::vector<Node> const&) { std::string all; for (auto& n : names) all += (all.empty() ? "" : "|") + n; Put("tabs", p, x, y, w, 7, all); }
     Node Popup(Node, float, float) { return Make(); }
     void Open(Node) {} void Close(Node) {} void OpenLink(std::string const&) {} void Refresh() {} bool Refreshing() { return false; }
@@ -41,6 +43,7 @@ namespace Surgeon::Ui {
 int main() {
     config.channel = "phoenixblaze0";
     auto view = [](char const* name) { auto n = Ui::Make(); printf("{\"kind\":\"view\",\"id\":%d,\"name\":\"%s\"}\n", n->id, name); return n; };
-    Menu::Main(view("main")); Menu::Cooldowns(view("cooldowns")); Menu::SetupTab(view("setup"));
+    Menu::Main(view("main")); for (auto k : {"i", "a", "m", "_", "x", "Delete", "7"}) Ui::keys[k]();
+    Menu::Main(view("typed")); Menu::Cooldowns(view("cooldowns")); Menu::SetupTab(view("setup"));
     supporter = true; Menu::Main(view("supporter"));
 }

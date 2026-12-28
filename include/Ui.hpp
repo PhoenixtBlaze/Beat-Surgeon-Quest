@@ -29,7 +29,10 @@ namespace Surgeon::Ui {
     void Image(Node page, float x, float y, float size, Icon icon);
     void Toggle(Node page, float x, float y, float w, std::string const& label, Flag on, std::function<void(bool)> change, std::string const& hint = "");
     void Stepper(Node page, float x, float y, float w, std::string const& label, int step, int min, int max, std::function<int()> value, std::function<void(int)> change);
-    void Field(Node page, float x, float y, float w, std::string const& value, std::function<void(std::string)> change);
+    // Looks like a text field. Pressing it should open a keyboard.
+    void Field(Node page, float x, float y, float w, Words value, std::function<void()> press);
+    // A key of a keyboard
+    void Key(Node page, float x, float y, float w, float h, std::string const& text, std::function<void()> press);
     void Tabs(Node page, float x, float y, float w, std::vector<std::string> const& names, std::vector<Node> const& groups);
     // A pop-up. Give it to Open and Close, and build on Page(popup, w, h).
     Node Popup(Node parent, float w, float h);

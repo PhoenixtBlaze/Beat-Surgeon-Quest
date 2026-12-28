@@ -2,7 +2,7 @@
 
 #include "Menu.hpp"
 
-#include <cctype>
+#include <utility>
 
 #include "Account.hpp"
 #include "Chat.hpp"
@@ -26,6 +26,53 @@ namespace Surgeon::Menu {
             {&Config::raidEffects, "Enable/Disable Raid effects (and the !raid command for supporters)"},
         };
         constexpr char const* Names[CommandCount] = {"Rainbow Notes", "Disappearing Arrows", "Ghost Notes", "Bomb", "Faster Song", "SuperFast Song", "Slower Song", "Flashbang"};
+
+        // The keyboard. The game's own one gets cut off at the edge of the screen and has no underscore.
+        struct { std::string title, text; size_t max = 25; std::function<void(std::string)> done; } typing;
+
+        Node Keyboard(Node view) {
+            constexpr float W = 107, Wide = 9.5f, High = 8;
+            auto popup = Popup(view, W, 66);
+            auto page = Page(popup, W, 66);
+            Text(page, 4, 2, W - 8, 6, 4.5f, []() { return typing.title; }, Gold, Side::Middle);
+            Text(page, 4, 9, W - 8, 8, 6, []() { return typing.text + "|"; }, White, Side::Middle);
+            char const* rows[] = {"1234567890", "qwertyuiop", "asdfghjkl_", "zxcvbnm-./"};
+            for (int row = 0; row < 4; row++)
+                for (int i = 0; i < 10; i++) {
+                    std::string key(1, rows[row][i]);
+                    Key(page, 1.5f + i * (Wide + 1), 19 + row * (High + 1), Wide, High, key, [key]() {
+                        if (typing.text.size() < typing.max)
+                            typing.text += key;
+                        Refresh();
+                    });
+                }
+            Key(page, 1.5f, 56, 25, High, "Cancel", [popup]() { Close(popup); });
+            Key(page, 27.5f, 56, 25, High, "Clear", []() {
+                typing.text.clear();
+                Refresh();
+            });
+            Key(page, 53.5f, 56, 25, High, "Delete", []() {
+                if (!typing.text.empty())
+                    typing.text.pop_back();
+                Refresh();
+            });
+            Key(page, 79.5f, 56, 26, High, "Done", [popup]() {
+                Close(popup);
+                if (typing.done)
+                    typing.done(typing.text);
+                Refresh();
+            });
+            return popup;
+        }
+
+        void Type(Node keyboard, std::string title, std::string text, size_t max, std::function<void(std::string)> done) {
+            typing.title = std::move(title);
+            typing.text = std::move(text);
+            typing.max = max;
+            typing.done = std::move(done);
+            Open(keyboard);
+            Refresh();
+        }
 
         void Changed() {
             config.Save();
@@ -112,7 +159,7 @@ namespace Surgeon::Menu {
             Twitch::Connect(channel);
         }
 
-        void LiveServices(Node page) {
+        void LiveServices(Node page, Node keyboard) {
             Text(page, 6, 12, 18, 9, 5, []() { return "Twitch:"; }, Grey);
             Text(page, 25, 12, 80, 9, 4.5f, Account::Status, White, Side::Left, true);
             Button(page, 19, 23, 35, 8, "Connect Twitch", Account::SignIn, "Opens the browser to link your Twitch account, for channel points, follows and chat replies");
@@ -121,7 +168,12 @@ namespace Surgeon::Menu {
             Text(page, 25, 36, 80, 9, 4.5f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
             typed = config.channel;
             Text(page, 6, 47, 28, 8, 4, []() { return "Twitch channel"; });
-            Field(page, 35, 47, 69, config.channel, [](std::string text) { typed = text; });
+            Field(page, 35, 47, 69, []() { return typed.empty() ? "Press to type" : typed; }, [keyboard]() {
+                Type(keyboard, "Your Twitch channel", typed, 25, [](std::string text) {
+                    typed = text;
+                    ConnectChat();
+                });
+            });
             Button(page, 19, 57, 35, 8, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
             Button(page, 56, 57, 35, 8, "Stop Reading", []() {
                 notice.clear();
@@ -143,7 +195,7 @@ namespace Surgeon::Menu {
             Switch(page, 10, 38 + 2 * Row, 90, "Allow Subscribers", &Config::subs, "Allow subscribers to use !commands");
         }
 
-        void SurgeonSettings(Node page) {
+        void SurgeonSettings(Node page, Node keyboard) {
             float y = 11;
             Toggle(page, 10, y, 90, "Try every effect in the next map", []() { return Effects::demo; }, [](bool on) {
                 Effects::demo = on;
@@ -155,10 +207,11 @@ namespace Surgeon::Menu {
             Switch(page, 18, y += Row, 82, "ScoreSaber", &Config::scoreSaber, "Detect ScoreSaber ranked maps for Auto-Disable");
             Switch(page, 18, y += Row, 82, "AccSaber", &Config::accSaber, "Detect AccSaber Reloaded ranked maps for Auto-Disable");
             Text(page, 10, y += Row, 45, 8, 4, []() { return "Other name for !bomb"; });
-            Field(page, 58, y, 42, config.bombName, [](std::string name) {
-                std::erase_if(name, [](unsigned char c) { return c == '!' || std::isspace(c); });
-                config.bombName = name.empty() ? "bomb" : name;
-                config.Save();
+            Field(page, 58, y, 42, []() { return "!" + config.bombName; }, [keyboard]() {
+                Type(keyboard, "Other name for !bomb", config.bombName, 20, [](std::string name) {
+                    config.bombName = name.empty() ? "bomb" : name;
+                    config.Save();
+                });
             });
         }
     }
@@ -166,19 +219,19 @@ namespace Surgeon::Menu {
     void Main(Node view) {
         constexpr float W = 110;
         auto page = Page(view, W, 76);
-        auto popup = PointPopup(view);
+        auto popup = PointPopup(view), keyboard = Keyboard(view);
         std::vector<Node> groups;
         for (int i = 0; i < 5; i++)
             groups.push_back(Group(page));
         CommandTiles(groups[0], W, 12, 15);
         EventTiles(groups[0], W, 44, 15);
         Text(groups[0], 5, 60, 100, 5, 2.8f, []() { return "Green is on. Flashbang is a bright flash, turn it off if you or your viewers are sensitive to flashing lights."; }, Grey, Side::Middle);
-        LiveServices(groups[1]);
+        LiveServices(groups[1], keyboard);
         Text(groups[2], 5, 12, 100, 7, 4.5f, []() { return "Channel Point settings"; }, Gold, Side::Middle);
         PointTiles(groups[2], W, 21, 15, popup);
         Text(groups[2], 10, 54, 90, 9, 3.2f, []() { return "Press an icon to turn it into a reward. Needs Connect Twitch and an Affiliate or Partner channel. Viewers get their points back when it can't start."; }, Grey, Side::Middle, true);
         ChatSettings(groups[3]);
-        SurgeonSettings(groups[4]);
+        SurgeonSettings(groups[4], keyboard);
         Tabs(page, 0, 0, W, {"Commands", "Live Services", "Points", "Chat", "Settings"}, groups);
         Credits(page, W, 68);
         Refresh();

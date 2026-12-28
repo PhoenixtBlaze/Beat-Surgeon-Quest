@@ -51,6 +51,7 @@ for id, page in pages.items():
                 if x + w > o["x"] + .01 and o["x"] + o["w"] > x + .01 and y + h > o["y"] + .01 and o["y"] + o["h"] > y + .01: print("OVERLAP:", k, t, "/", o["kind"], o["text"]); bad += 1
             if k == "text": write(d, t, x, y, w, h, r["size"], "#%06x" % r["color"], r["side"], r["wrap"])
             elif k == "button": box(x, y, w, h, (58, 66, 92)); write(d, t, x + 2, y, w - 4, h, 4, "white", 1)
+            elif k == "key": box(x, y, w, h, (58, 66, 92)); write(d, t, x + .5, y, w - 1, h, 4.5, "white", 1)
             elif k == "tile": box(x, y, w, h, (58, 66, 92)); icon(im2, r, x + 1, y + 1, w - 2)
             elif k == "image": icon(im2, r, x, y, w)
             elif k == "toggle": write(d, t, x, y, w - 22, h, 4, "white"); box(x + w - 14, y + 1, 14, 5, (40, 130, 220) if r["on"] else (70, 74, 90), 2.5); q = x + w - (5 if r["on"] else 14); d.ellipse((q * Z, (y + 1) * Z, (q + 5) * Z, (y + 6) * Z), fill="white")

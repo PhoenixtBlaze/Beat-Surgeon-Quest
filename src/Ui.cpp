@@ -20,7 +20,6 @@
 
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
-#include "HMUI/InputFieldView.hpp"
 #include "HMUI/TextSegmentedControl.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
@@ -197,16 +196,17 @@ namespace Surgeon::Ui {
         });
     }
 
-    void Field(Node page, float x, float y, float w, std::string const& value, std::function<void(std::string)> change) {
+    void Field(Node page, float x, float y, float w, Words value, std::function<void()> press) {
         auto box = Box(page, "Field", x, y, w, 8);
-        // no name inside the field: the game showed it right through what was typed
-        auto field = BSML::Lite::CreateStringSetting(box, "", value, [change](StringW text) {
-            Guard("Typing", [&]() { change(text ? static_cast<std::string>(text) : ""); });
-        });
-        Free(field->get_gameObject());
-        Fill(field->GetComponent<RectTransform*>());
-        if (field->_placeholderText)
-            field->_placeholderText->SetActive(false);
+        Press(box, "", press, "Press to type");
+        Text(Wrap(box), 3, 0, w - 6, 8, 4, value);
+    }
+
+    void Key(Node page, float x, float y, float w, float h, std::string const& text, std::function<void()> press) {
+        auto box = Box(page, "Key", x, y, w, h);
+        Press(box, "", press, "");
+        // drawn on top, because the game's own button text needs wide margins
+        Text(Wrap(box), 0.5f, 0, w - 1, h, 4.5f, [text]() { return text; }, White, Side::Middle);
     }
 
     void Tabs(Node page, float x, float y, float w, std::vector<std::string> const& names, std::vector<Node> const& groups) {
