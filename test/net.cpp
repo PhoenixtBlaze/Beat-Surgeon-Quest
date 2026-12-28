@@ -30,7 +30,7 @@ int main() {
         printf("%s %s %s: %d, expected %d\n", reply.status == want ? "ok " : "BAD", method, url, reply.status, want);
         bad += reply.status != want;
     };
-    check("GET", "https://phoenixblaze0.duckdns.org/token?state=quest-build-check", 404);
+    check("GET", "https://phoenixblaze0.duckdns.org/token?state=0123456789abcdef0123456789abcdef", 404);
     check("GET", "https://api.twitch.tv/helix/users", 401);
     check("PATCH", "https://api.twitch.tv/helix/channel_points/custom_rewards?broadcaster_id=1&id=1", 401, "{\"is_enabled\":false}");
     check("GET", "https://wrong.host.badssl.com/", 0); // a server that isn't who it says it is
