@@ -115,7 +115,7 @@ jobs:
   release:
     name: Attach the release files
     if: github.event_name == 'release'
-    needs: [build, vault]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write

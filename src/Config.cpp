@@ -80,6 +80,7 @@ namespace Surgeon {
         flag("replies", replies);
         flag("multiplayerEffects", multiplayerEffects);
         flag("integrationApi", integrationApi);
+        flag("ownRewards", ownRewards);
         flag("outline", outline);
         for (int i = 0; i < CommandCount; i++) {
             std::string key = Commands[i].key;
@@ -123,6 +124,7 @@ namespace Surgeon {
         flag("replies", replies);
         flag("multiplayerEffects", multiplayerEffects);
         flag("integrationApi", integrationApi);
+        flag("ownRewards", ownRewards);
         flag("outline", outline);
         auto number = [&](char const* key, int value) { w.Key(key); w.Int(value); };
         number("effectSeconds", effectSeconds);

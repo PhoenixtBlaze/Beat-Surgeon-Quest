@@ -391,6 +391,20 @@ namespace Surgeon::Account {
                 syncAt = Clock::now() + seconds(30);
                 return;
             }
+            if (!config.ownRewards) {
+                // 1.1.0 used the PC mod's titles. Left on, viewers would pay for rewards that Quest no longer sees.
+                bool done = true;
+                constexpr std::string_view Own = "Beat Saber Quest : ", Old = "Beat Saber : ";
+                for (auto& one : list->GetArray())
+                    for (auto& text : Texts)
+                        if (Flag(one, "is_enabled") && Word(one, "title") == std::string(Old) + std::string(text.title).substr(Own.size()))
+                            done &= Twitch("PATCH", path + "&id=" + Word(one, "id"), "{\"is_enabled\":false}").Good();
+                if (done)
+                    Later([]() {
+                        config.ownRewards = true;
+                        config.Save();
+                    });
+            }
             for (int i = 0; i < CommandCount; i++) {
                 auto& want = wanted[i];
                 Value const* have = nullptr;
