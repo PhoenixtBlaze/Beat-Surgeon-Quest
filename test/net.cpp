@@ -3,7 +3,11 @@
 #include <cstdio>
 #include <cstring>
 
+// Android wants this much alignment from a static program
+alignas(64) thread_local volatile char room[64];
+
 int main() {
+    room[0] = 1;
     int bad = 0;
     auto check = [&](char const* method, char const* url, int want, char const* body = "") {
         auto reply = Surgeon::Net::Send(method, url, {}, body);
