@@ -98,7 +98,7 @@ namespace Surgeon::Store {
             return Ok(env) ? key : nullptr;
         }
 
-        bool Crypt(JNIEnv* env, bool encrypt, std::string const& iv, std::string const& input, std::string& output) {
+        bool Crypt(JNIEnv* env, bool encrypt, std::string& iv, std::string const& input, std::string& output) {
             jobject key = Key(env, encrypt);
             if (!key)
                 return false;
@@ -106,13 +106,25 @@ namespace Surgeon::Store {
             jobject cipher = env->CallStaticObjectMethod(cipherClass, env->GetStaticMethodID(cipherClass, "getInstance", "(Ljava/lang/String;)Ljavax/crypto/Cipher;"), env->NewStringUTF("AES/GCM/NoPadding"));
             if (!Ok(env) || !cipher)
                 return false;
-            jclass gcmClass = env->FindClass("javax/crypto/spec/GCMParameterSpec");
-            jbyteArray ivBytes = env->NewByteArray(IvSize);
-            env->SetByteArrayRegion(ivBytes, 0, IvSize, (jbyte const*) iv.data());
-            jobject gcm = env->NewObject(gcmClass, env->GetMethodID(gcmClass, "<init>", "(I[B)V"), TagBits, ivBytes);
-            env->CallVoidMethod(cipher, env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"), encrypt ? 1 : 2, key, gcm);
-            if (!Ok(env))
-                return false;
+            if (encrypt) {
+                // The keystore insists on choosing the IV itself
+                env->CallVoidMethod(cipher, env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;)V"), 1, key);
+                if (!Ok(env))
+                    return false;
+                auto made = (jbyteArray) env->CallObjectMethod(cipher, env->GetMethodID(cipherClass, "getIV", "()[B"));
+                if (!Ok(env) || !made || env->GetArrayLength(made) != IvSize)
+                    return false;
+                iv.assign(IvSize, '\0');
+                env->GetByteArrayRegion(made, 0, IvSize, (jbyte*) iv.data());
+            } else {
+                jclass gcmClass = env->FindClass("javax/crypto/spec/GCMParameterSpec");
+                jbyteArray ivBytes = env->NewByteArray(IvSize);
+                env->SetByteArrayRegion(ivBytes, 0, IvSize, (jbyte const*) iv.data());
+                jobject gcm = env->NewObject(gcmClass, env->GetMethodID(gcmClass, "<init>", "(I[B)V"), TagBits, ivBytes);
+                env->CallVoidMethod(cipher, env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"), 2, key, gcm);
+                if (!Ok(env))
+                    return false;
+            }
             jbyteArray inBytes = env->NewByteArray((jsize) input.size());
             if (!input.empty())
                 env->SetByteArrayRegion(inBytes, 0, (jsize) input.size(), (jbyte const*) input.data());
@@ -123,18 +135,6 @@ namespace Surgeon::Store {
             output.assign((size_t) size, '\0');
             env->GetByteArrayRegion(outBytes, 0, size, (jbyte*) output.data());
             return Ok(env);
-        }
-
-        std::string FreshIv(JNIEnv* env) {
-            jclass randomClass = env->FindClass("java/security/SecureRandom");
-            jobject random = env->NewObject(randomClass, env->GetMethodID(randomClass, "<init>", "()V"));
-            jbyteArray bytes = env->NewByteArray(IvSize);
-            env->CallVoidMethod(random, env->GetMethodID(randomClass, "nextBytes", "([B)V"), bytes);
-            if (!Ok(env))
-                return "";
-            std::string iv(IvSize, '\0');
-            env->GetByteArrayRegion(bytes, 0, IvSize, (jbyte*) iv.data());
-            return iv;
         }
 
         bool Write(char const* path, std::string const& blob) {
@@ -207,8 +207,8 @@ namespace Surgeon::Store {
         Frame frame(env);
         if (!frame.ok)
             return false;
-        std::string iv = FreshIv(env), packed;
-        if (iv.size() != IvSize || !Crypt(env, true, iv, text, packed) || packed.size() < 16)
+        std::string iv, packed;
+        if (!Crypt(env, true, iv, text, packed) || packed.size() < 16)
             return false;
         std::string blob;
         blob.push_back((char) Version);
@@ -256,8 +256,8 @@ namespace Surgeon::Store {
         Frame frame(env);
         if (!frame.ok)
             return false;
-        std::string iv = FreshIv(env), packed;
-        if (iv.size() != IvSize || !Crypt(env, true, iv, text, packed) || packed.size() < 16)
+        std::string iv, packed;
+        if (!Crypt(env, true, iv, text, packed) || packed.size() < 16)
             return false;
         std::string blob;
         blob.push_back((char) Version);

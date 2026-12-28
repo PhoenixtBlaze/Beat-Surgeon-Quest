@@ -233,6 +233,8 @@ namespace Surgeon::Twitch {
             env->CallVoidMethod(params, env->GetMethodID(env->FindClass("javax/net/ssl/SSLParameters"), "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), env->NewStringUTF("HTTPS"));
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V"), params);
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "startHandshake", "()V"));
+            if (!Ok(env))
+                return fail();
             env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "setSoTimeout", "(I)V"), 60000);
             if (!Ok(env))
                 return fail();
@@ -317,8 +319,11 @@ namespace Surgeon::Twitch {
             std::lock_guard guard(lock);
             int mine = ++turn;
             if (openSocket) {
-                if (auto env = Env())
+                if (Frame frame(Env()); frame.ok) {
+                    auto env = frame.env;
                     env->CallVoidMethod(openSocket, env->GetMethodID(env->GetObjectClass(openSocket), "close", "()V"));
+                    Ok(env);
+                }
                 openSocket = nullptr; // the reading thread deletes the global ref
             }
             status = std::move(text);
@@ -345,7 +350,10 @@ namespace Surgeon::Twitch {
             return;
         }
         int mine = Stop("Connecting to " + clean);
-        std::thread([clean, mine]() { Guard("Reading chat", [&]() { Run(clean, mine); }); }).detach();
+        std::thread([clean, mine]() {
+            Guard("Reading chat", [&]() { Run(clean, mine); });
+            Vm()->DetachCurrentThread(); // Android ends the game when a thread leaves without this
+        }).detach();
         RefreshMenus();
     }
 

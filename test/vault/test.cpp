@@ -7,8 +7,21 @@
 #include <fstream>
 #include <iterator>
 #include <thread>
+#include "Chat.hpp"
+#include "Events.hpp"
 #include "Store.hpp"
+#include "Sub.hpp"
+#include "main.hpp"
 extern "C" { JavaVM* modloader_jvm; }
+// The parts of the mod that chat hands its messages to
+namespace Surgeon {
+    void Later(std::function<void()> run) { run(); }
+    void Chat::Handle(Twitch::Message const&) {}
+    void Events::Add(Event) {}
+    Events::Event Events::Bits(int) { return {}; }
+    std::optional<Events::Event> Events::Read(std::map<std::string, std::string> const&) { return {}; }
+    bool Sub::Live(std::string const&) { return false; }
+}
 static char const* File = "/data/data/com.beatgames.beatsaber/files/beat-surgeon-login.bin";
 static int bad = 0;
 static void Check(char const* what, bool ok) { bad += !ok; __android_log_print(ANDROID_LOG_INFO, "VaultTest", "%s %s", ok ? "ok " : "BAD", what); }
@@ -39,6 +52,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_beatgames_beatsaber_Main_run(JNIEnv*,
         void* found = dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs"); void* art = dlopen("libart.so", RTLD_NOW);
         __android_log_print(ANDROID_LOG_INFO, "VaultTest", "note: finding Java by name here: %s, libart: %s", found ? "works" : "blocked", art ? "opens" : "blocked");
         Store::Clear(); Check("clears", Store::Load().empty());
+        // Chat over TLS, and leaving it again, which must not take the app down
+        for (auto channel : {"twitch", "monstercat", "twitch"}) {
+            Twitch::Connect(channel);
+            for (int i = 0; i < 200 && Twitch::Status().find("Reading") != 0; i++) usleep(100000);
+            Check(("joins the chat of " + std::string(channel)).c_str(), Twitch::Status().find("Reading") == 0);
+        }
+        Twitch::Disconnect(); sleep(4);
+        Check("still running after leaving", true);
         __android_log_print(ANDROID_LOG_INFO, "VaultTest", "done, %d wrong", bad);
     }).detach();
 }

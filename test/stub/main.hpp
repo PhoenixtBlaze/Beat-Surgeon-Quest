@@ -12,5 +12,6 @@ struct TestLog {
 inline TestLog logger;
 namespace Surgeon {
     template <class F> void Guard(char const*, F&& run) { run(); }
+    inline void RefreshMenus() {}
     void Later(std::function<void()> run);
 }
