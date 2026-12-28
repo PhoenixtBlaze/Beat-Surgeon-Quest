@@ -1,216 +1,220 @@
-#include <algorithm>
-#include <list>
+// The pages follow the menus of Beat Surgeon for PC by PhoenixBlaze0.
+
+#include "Menu.hpp"
+
+#include <cctype>
 
 #include "Account.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
 #include "Twitch.hpp"
-#include "main.hpp"
 
-#include "bsml/shared/BSML-Lite/Creation/Buttons.hpp"
-#include "bsml/shared/BSML-Lite/Creation/Layout.hpp"
-#include "bsml/shared/BSML-Lite/Creation/Misc.hpp"
-#include "bsml/shared/BSML-Lite/Creation/Settings.hpp"
-#include "bsml/shared/BSML-Lite/Creation/Text.hpp"
-#include "bsml/shared/BSML.hpp"
-#include "bsml/shared/BSML/Components/Settings/IncrementSetting.hpp"
-#include "bsml/shared/BSML/Components/Settings/ToggleSetting.hpp"
+namespace Surgeon::Menu {
+    using namespace Ui;
 
-#include "HMUI/CurvedTextMeshPro.hpp"
-#include "HMUI/InputFieldView.hpp"
-#include "HMUI/ViewController.hpp"
-#include "UnityEngine/GameObject.hpp"
-#include "UnityEngine/Transform.hpp"
+    namespace {
+        constexpr float Row = 7.5f;
+        std::string typed, notice;
+        int chosen = 0; // the reward in the pop-up
+
+        struct Event { bool Config::*on; char const* hint; };
+        constexpr Event Events[] = {
+            {&Config::bitEffects, "Enable/Disable Bits effects (and the !glitter command for supporters)"},
+            {&Config::subEffects, "Enable/Disable Subscriber effects (and the !smsg command for supporters)"},
+            {&Config::followEffects, "Enable/Disable Follow effects (and the !fmsg command for supporters). Follows need Connect Twitch"},
+            {&Config::raidEffects, "Enable/Disable Raid effects (and the !raid command for supporters)"},
+        };
+        constexpr char const* Names[CommandCount] = {"Rainbow Notes", "Disappearing Arrows", "Ghost Notes", "Bomb", "Faster Song", "SuperFast Song", "Slower Song", "Flashbang"};
+
+        void Changed() {
+            config.Save();
+            Refresh();
+        }
+
+        void Switch(Node page, float x, float y, float w, std::string const& label, bool Config::*setting, std::string const& hint = "") {
+            Toggle(page, x, y, w, label, [setting]() { return config.*setting; }, [setting](bool on) {
+                config.*setting = on;
+                Changed();
+            }, hint);
+        }
+
+        // The icons of all commands, five in the first row and three in the second, like on PC
+        void CommandTiles(Node page, float w, float y, float size) {
+            for (int i = 0; i < CommandCount; i++) {
+                int row = i / 5, column = i % 5, count = row ? 3 : 5;
+                float x = (w - (count * (size + 1) - 1)) / 2 + column * (size + 1);
+                Tile(page, x, y + row * (size + 1), size, (Icon) i, [i]() { return config.on[i]; }, [i]() {
+                    config.on[i] = !config.on[i];
+                    Changed();
+                }, std::string("Enable/Disable ") + Names[i] + ": " + Commands[i].hint);
+            }
+        }
+
+        void EventTiles(Node page, float w, float y, float size) {
+            for (int i = 0; i < 4; i++)
+                Tile(page, (w - (4 * (size + 1) - 1)) / 2 + i * (size + 1), y, size, (Icon) (IconBit + i), [i]() { return config.*Events[i].on; }, [i]() {
+                    config.*Events[i].on = !(config.*Events[i].on);
+                    Changed();
+                }, Events[i].hint);
+        }
+
+        void PointTiles(Node page, float w, float y, float size, Node popup) {
+            for (int i = 0; i < CommandCount; i++)
+                Tile(page, (w - (4 * (size + 1) - 1)) / 2 + (i % 4) * (size + 1), y + (i / 4) * (size + 1), size, (Icon) i, [i]() { return config.points[i]; }, [i, popup]() {
+                    chosen = i;
+                    Open(popup);
+                    Refresh();
+                }, std::string(Names[i]) + " channel point settings");
+        }
+
+        Node PointPopup(Node view) {
+            auto popup = Popup(view, 80, 48);
+            auto page = Page(popup, 80, 48);
+            Text(page, 4, 3, 72, 7, 5, []() { return std::string("Use ") + Names[chosen] + " as Channel Points"; }, White, Side::Middle);
+            Toggle(page, 5, 12, 70, "Enable as Channel Point", []() { return config.points[chosen]; }, [](bool on) {
+                config.points[chosen] = on;
+                Changed();
+                Account::SyncRewards(true);
+            });
+            Stepper(page, 5, 20, 70, "Cost", 100, 100, 100000, []() { return config.cost[chosen]; }, [](int value) {
+                config.cost[chosen] = value;
+                config.Save();
+                Account::SyncRewards(true);
+            });
+            Stepper(page, 5, 28, 70, "Cooldown (sec)", 5, 0, 600, []() { return config.cooldown[chosen]; }, [](int value) {
+                config.cooldown[chosen] = value;
+                Changed();
+                Account::SyncRewards(true);
+            });
+            Button(page, 30, 38, 20, 7, "Close", [popup]() { Close(popup); });
+            return popup;
+        }
+
+        void Credits(Node page, float w, float y) {
+            Text(page, 2, y, 42, 7, 4, []() { return "Made by PhoenixBlaze0"; }, Orange);
+            Text(page, 46, y, w - 92, 7, 2.8f, []() { return "Quest port by iamgage"; }, Grey);
+            Text(page, w - 44, y, 42, 7, 3.5f, []() { return Account::Supporter() ? "Supporter features unlocked" : ""; }, Green, Side::Right);
+            Button(page, w - 40, y, 38, 7, "Support this project", []() { OpenLink("https://www.twitch.tv/phoenixblaze0"); }, "Opens PhoenixBlaze0's Twitch channel. Supporters unlock more commands", []() { return !Account::Supporter(); });
+        }
+
+        void ConnectChat() {
+            auto channel = Twitch::Clean(typed);
+            if (channel.empty()) {
+                notice = "Type your channel name first, like phoenixblaze0";
+                Refresh();
+                return;
+            }
+            notice.clear();
+            config.channel = channel;
+            config.connect = true;
+            config.Save();
+            Twitch::Connect(channel);
+        }
+
+        void LiveServices(Node page) {
+            Text(page, 6, 12, 18, 9, 5, []() { return "Twitch:"; }, Grey);
+            Text(page, 25, 12, 80, 9, 4.5f, Account::Status, White, Side::Left, true);
+            Button(page, 19, 23, 35, 8, "Connect Twitch", Account::SignIn, "Opens the browser to link your Twitch account, for channel points, follows and chat replies");
+            Button(page, 56, 23, 35, 8, "Log Out Twitch", Account::SignOut, "Disconnect your linked Twitch account from Beat Surgeon");
+            Text(page, 6, 36, 18, 9, 5, []() { return "Chat:"; }, Grey);
+            Text(page, 25, 36, 80, 9, 4.5f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
+            typed = config.channel;
+            Text(page, 6, 47, 28, 8, 4, []() { return "Twitch channel"; });
+            Field(page, 35, 47, 69, config.channel, [](std::string text) { typed = text; });
+            Button(page, 19, 57, 35, 8, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
+            Button(page, 56, 57, 35, 8, "Stop Reading", []() {
+                notice.clear();
+                config.connect = false;
+                config.Save();
+                Twitch::Disconnect();
+            });
+        }
+
+        void ChatSettings(Node page) {
+            Toggle(page, 10, 12, 90, "Commands on", []() { return !Chat::Paused(); }, [](bool on) {
+                Chat::SetPaused(!on);
+                Refresh();
+            }, "Moderators can also type !surgeon disable and !surgeon enable");
+            Switch(page, 10, 12 + Row, 90, "Reply in chat", &Config::replies, "Says in your chat when a reward is refunded or a moderator changes a command. Needs Connect Twitch");
+            Text(page, 10, 30, 90, 7, 4.5f, []() { return "Who can use ! commands?"; }, Gold, Side::Middle);
+            Switch(page, 10, 38, 90, "Allow Everyone", &Config::everyone, "Allow all viewers to use !commands. You and your moderators always can");
+            Switch(page, 10, 38 + Row, 90, "Allow VIPs", &Config::vips, "Allow VIP users to use !commands");
+            Switch(page, 10, 38 + 2 * Row, 90, "Allow Subscribers", &Config::subs, "Allow subscribers to use !commands");
+        }
+
+        void SurgeonSettings(Node page) {
+            float y = 11;
+            Toggle(page, 10, y, 90, "Try every effect in the next map", []() { return Effects::demo; }, [](bool on) {
+                Effects::demo = on;
+                Refresh();
+            }, "Plays all effects one after another without a chat. Your score won't count");
+            Switch(page, 10, y += Row, 90, "Show username in !bmsg", &Config::showName, "Adds the chatter's name under the text of a !bmsg bomb");
+            Switch(page, 10, y += Row, 90, "Auto-Disable everything on Ranked maps", &Config::protectRanked, "All commands and channel points are blocked on ranked maps");
+            Switch(page, 18, y += Row, 82, "BeatLeader", &Config::beatLeader, "Detect BeatLeader ranked maps for Auto-Disable");
+            Switch(page, 18, y += Row, 82, "ScoreSaber", &Config::scoreSaber, "Detect ScoreSaber ranked maps for Auto-Disable");
+            Switch(page, 18, y += Row, 82, "AccSaber", &Config::accSaber, "Detect AccSaber Reloaded ranked maps for Auto-Disable");
+            Text(page, 10, y += Row, 45, 8, 4, []() { return "Other name for !bomb"; });
+            Field(page, 58, y, 42, config.bombName, [](std::string name) {
+                std::erase_if(name, [](unsigned char c) { return c == '!' || std::isspace(c); });
+                config.bombName = name.empty() ? "bomb" : name;
+                config.Save();
+            });
+        }
+    }
+
+    void Main(Node view) {
+        constexpr float W = 110;
+        auto page = Page(view, W, 76);
+        auto popup = PointPopup(view);
+        std::vector<Node> groups;
+        for (int i = 0; i < 5; i++)
+            groups.push_back(Group(page));
+        CommandTiles(groups[0], W, 12, 15);
+        EventTiles(groups[0], W, 44, 15);
+        Text(groups[0], 5, 60, 100, 5, 2.8f, []() { return "Green is on. Flashbang is a bright flash, turn it off if you or your viewers are sensitive to flashing lights."; }, Grey, Side::Middle);
+        LiveServices(groups[1]);
+        Text(groups[2], 5, 12, 100, 7, 4.5f, []() { return "Channel Point settings"; }, Gold, Side::Middle);
+        PointTiles(groups[2], W, 21, 15, popup);
+        Text(groups[2], 10, 54, 90, 9, 3.2f, []() { return "Press an icon to turn it into a reward. Needs Connect Twitch and an Affiliate or Partner channel. Viewers get their points back when it can't start."; }, Grey, Side::Middle, true);
+        ChatSettings(groups[3]);
+        SurgeonSettings(groups[4]);
+        Tabs(page, 0, 0, W, {"Commands", "Live Services", "Points", "Chat", "Settings"}, groups);
+        Credits(page, W, 68);
+        Refresh();
+    }
+
+    void Cooldowns(Node view) {
+        auto page = Page(view, 96, 76);
+        Text(page, 3, 0, 90, 7, 5, []() { return "Cooldowns (seconds)"; }, Gold, Side::Middle);
+        Switch(page, 3, 7.5f, 90, "Only one speed command at a time", &Config::speedExclusive, "If on, !faster, !superfast and !slower cannot overlap");
+        for (int i = 0; i < CommandCount; i++) {
+            float y = 15.5f + i * Row;
+            Image(page, 3, y + 0.5f, 6, (Icon) i);
+            Stepper(page, 11, y, 82, Names[i], 5, 0, 600, [i]() { return config.cooldown[i]; }, [i](int value) {
+                config.cooldown[i] = value;
+                Changed();
+                if (config.points[i])
+                    Account::SyncRewards(true);
+            });
+        }
+        Refresh();
+    }
+
+    void SetupTab(Node view) {
+        constexpr float W = 90;
+        auto page = Page(view, W, 50);
+        auto popup = PointPopup(view);
+        std::vector<Node> groups{Group(page), Group(page)};
+        CommandTiles(groups[0], W, 9, 12);
+        EventTiles(groups[0], W, 35, 12);
+        Text(groups[1], 3, 9, 84, 6, 3.6f, []() { return "Twitch: " + Account::Status(); }, White, Side::Middle);
+        PointTiles(groups[1], W, 16, 14, popup);
+        Tabs(page, 0, 0, W, {"Surgeon Commands", "Twitch"}, groups);
+        Refresh();
+    }
+}
 
 namespace Surgeon {
-    namespace {
-        // Settings that chat or the other menu can change too
-        struct Switch { SafePtrUnity<BSML::ToggleSetting> toggle; bool (*now)(int); int which; };
-        std::list<Switch> switches;
-        struct Line { SafePtrUnity<HMUI::CurvedTextMeshPro> text; std::string (*now)(); };
-        std::list<Line> statuses;
-        bool refreshing = false; // so showing a value doesn't count as changing it
-        std::string typed;
-
-        void Add(UnityEngine::Transform* to, std::string const& label, std::string const& hint, bool (*now)(int), int which, std::function<void(bool)> change) {
-            auto toggle = BSML::Lite::CreateToggle(to, label, now(which), [change](bool on) {
-                if (refreshing)
-                    return;
-                Guard("Changing a setting", [&]() {
-                    change(on);
-                    config.Save();
-                    RefreshMenus();
-                });
-            });
-            if (!hint.empty())
-                BSML::Lite::AddHoverHint(toggle->get_gameObject(), hint);
-            auto& entry = switches.emplace_back();
-            entry.toggle = toggle;
-            entry.now = now;
-            entry.which = which;
-        }
-        // For a plain on/off setting
-        template <bool Config::*Setting>
-        void Add(UnityEngine::Transform* to, std::string const& label, std::string const& hint = "") {
-            Add(to, label, hint, [](int) { return config.*Setting; }, 0, [](bool on) { config.*Setting = on; });
-        }
-
-        void Title(UnityEngine::Transform* to, std::string const& text) { BSML::Lite::CreateText(to, "<b>" + text + "</b>", 5.0f); }
-
-        void Status(UnityEngine::Transform* to, std::string (*now)()) {
-            auto& line = statuses.emplace_back();
-            line.text = BSML::Lite::CreateText(to, now(), 4.0f);
-            line.now = now;
-        }
-
-        void AddCommands(UnityEngine::Transform* to) {
-            Add(to, "Commands on", "Moderators can also type !surgeon disable and !surgeon enable", [](int) { return !Chat::Paused(); }, 0, [](bool on) { Chat::SetPaused(!on); });
-            for (int i = 0; i < CommandCount; i++)
-                Add(to, Commands[i].label, Commands[i].hint, [](int which) { return config.on[which]; }, i, [i](bool on) { config.on[i] = on; });
-        }
-
-        void AddDemo(UnityEngine::Transform* to) {
-            Add(to, "Try every effect in the next map", "Plays all effects one after another without a chat. Your score won't count", [](int) { return Effects::demo; }, 0, [](bool on) { Effects::demo = on; });
-        }
-
-        void Main(UnityEngine::Transform* view) {
-            auto to = BSML::Lite::CreateScrollableSettingsContainer(view)->get_transform();
-            Title(to, "Twitch chat");
-            Status(to, Twitch::Status);
-            typed = config.channel;
-            BSML::Lite::CreateStringSetting(to, "Twitch channel", config.channel, [](StringW value) { typed = value ? static_cast<std::string>(value) : ""; });
-            BSML::Lite::CreateUIButton(to, "Connect", []() {
-                Guard("Connecting", []() {
-                    auto channel = Twitch::Clean(typed);
-                    if (channel.empty()) {
-                        for (auto& line : statuses)
-                            if (line.text && line.now == Twitch::Status)
-                                line.text->set_text("Type your channel name first, like phoenixblaze0");
-                        return;
-                    }
-                    config.channel = channel;
-                    config.connect = true;
-                    config.Save();
-                    Twitch::Connect(channel);
-                });
-            });
-            BSML::Lite::CreateUIButton(to, "Disconnect", []() {
-                Guard("Disconnecting", []() {
-                    config.connect = false;
-                    config.Save();
-                    Twitch::Disconnect();
-                });
-            });
-
-            Title(to, "Twitch login");
-            Status(to, Account::Status);
-            BSML::Lite::CreateText(to, "Needed for channel points, follows and chat replies. Commands, bits, subs and raids work without it.", 3.0f);
-            BSML::Lite::CreateUIButton(to, "Sign in with Twitch", []() { Guard("Signing in", Account::SignIn); });
-            BSML::Lite::CreateUIButton(to, "Sign out", []() { Guard("Signing out", Account::SignOut); });
-            Add<&Config::replies>(to, "Reply in chat", "Says in your chat when a reward is refunded or a moderator changes a command");
-
-            Title(to, "Stream events");
-            Add<&Config::bitEffects>(to, "Bits", "Your next cuts spray sparkles, more of them for more bits");
-            Add<&Config::subEffects>(to, "Subs and gift subs", "Shows who it was, and your next cuts sparkle");
-            Add<&Config::followEffects>(to, "Follows", "Shows who followed. Needs the Twitch login");
-            Add<&Config::raidEffects>(to, "Raids", "Shows who raids, and one note sparkles for each raider, up to 100");
-            BSML::Lite::CreateText(to, "Events during a ranked map or in the menu are shown in your next unranked map.", 3.0f);
-            BSML::Lite::CreateText(to, "Beat Surgeon supporters can also use !glitter, !raid, !smsg, !subcubes and !fmsg.", 3.0f);
-
-            Title(to, "Commands");
-            AddCommands(to);
-            Add<&Config::speedExclusive>(to, "One speed effect at a time");
-            Add<&Config::showName>(to, "Show the name under !bmsg texts");
-            BSML::Lite::CreateStringSetting(to, "Other name for !bomb", config.bombName, [](StringW value) {
-                Guard("Renaming the bomb", [&]() {
-                    std::string name = value ? static_cast<std::string>(value) : "";
-                    std::erase_if(name, [](unsigned char c) { return c == '!' || std::isspace(c); });
-                    config.bombName = name.empty() ? "bomb" : name;
-                    config.Save();
-                });
-            });
-
-            Title(to, "Who can use commands");
-            Add<&Config::everyone>(to, "Everyone", "Moderators and you can always use them");
-            Add<&Config::vips>(to, "VIPs");
-            Add<&Config::subs>(to, "Subscribers");
-
-            Title(to, "Cooldowns in seconds");
-            for (int i = 0; i < CommandCount; i++)
-                BSML::Lite::CreateIncrementSetting(to, Commands[i].label, 0, 5, config.cooldown[i], 0, 600, [i](float value) {
-                    config.cooldown[i] = (int) value;
-                    config.Save();
-                    if (config.points[i])
-                        Account::SyncRewards(true);
-                });
-
-            Title(to, "Channel points");
-            BSML::Lite::CreateText(to, "Needs the Twitch login and an Affiliate or Partner channel. Viewers get their points back when it can't start.", 3.0f);
-            for (int i = 0; i < CommandCount; i++) {
-                Add(to, Commands[i].label, "Adds a reward for this to your channel. The command itself has to be on too", [](int which) { return config.points[which]; }, i, [i](bool on) {
-                    config.points[i] = on;
-                    Account::SyncRewards(true);
-                });
-                BSML::Lite::CreateIncrementSetting(to, "Cost", 0, 100, config.cost[i], 100, 100000, [i](float value) {
-                    config.cost[i] = (int) value;
-                    config.Save();
-                    Account::SyncRewards(true);
-                });
-            }
-
-            Title(to, "Ranked maps");
-            Add<&Config::protectRanked>(to, "No commands on ranked maps");
-            Add<&Config::beatLeader>(to, "Check BeatLeader");
-            Add<&Config::scoreSaber>(to, "Check ScoreSaber");
-            Add<&Config::accSaber>(to, "Check AccSaber");
-
-            Title(to, "Try it");
-            AddDemo(to);
-            BSML::Lite::CreateText(to, "Flashbang is a bright flash. Turn it off if you or your viewers are sensitive to flashing lights.", 3.0f);
-            BSML::Lite::CreateText(to, "Beat Surgeon by PhoenixBlaze0. Quest port by iamgage, version " VERSION, 3.0f);
-        }
-
-        void Tab(UnityEngine::Transform* view) {
-            auto to = BSML::Lite::CreateScrollableSettingsContainer(view)->get_transform();
-            Status(to, Twitch::Status);
-            AddCommands(to);
-            AddDemo(to);
-        }
-    }
-
-    void RefreshMenus() {
-        Guard("Refreshing the menu", []() {
-            statuses.remove_if([](auto& line) { return !line.text; });
-            switches.remove_if([](auto& entry) { return !entry.toggle; });
-            for (auto& line : statuses)
-                line.text->set_text(line.now());
-            refreshing = true;
-            for (auto& entry : switches)
-                Guard("Refreshing a switch", [&]() {
-                    if (bool now = entry.now(entry.which); entry.toggle->get_Value() != now)
-                        entry.toggle->set_Value(now);
-                });
-            refreshing = false;
-        });
-    }
-
-    void RegisterMenus() {
-        BSML::Register::RegisterMainMenu("Beat Surgeon", "Beat Surgeon", "Let your Twitch chat mess with your gameplay", [](HMUI::ViewController* self, bool first, bool, bool) {
-            Guard("Opening the menu", [&]() {
-                if (first)
-                    Main(self->get_transform());
-                else
-                    RefreshMenus();
-            });
-        });
-        BSML::Register::RegisterGameplaySetupTab("Surgeon", [](UnityEngine::GameObject* self, bool first) {
-            Guard("Opening the tab", [&]() {
-                if (first)
-                    Tab(self->get_transform());
-                else
-                    RefreshMenus();
-            });
-        });
-    }
+    void RefreshMenus() { Ui::Refresh(); }
 }
