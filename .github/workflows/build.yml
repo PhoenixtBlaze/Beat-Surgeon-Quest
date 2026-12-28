@@ -66,6 +66,14 @@ jobs:
           sudo mkdir -p /system/etc/security/cacerts && sudo cp -L /etc/ssl/certs/*.pem /system/etc/security/cacerts/
           for h in phoenixblaze0.duckdns.org api.twitch.tv api.beatleader.com scoresaber.com api.accsaberreloaded.com wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h:443:$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
           ADDRESSES="$ADDRESSES" qemu-aarch64 /tmp/net
+      - name: Check that ranked maps are recognised
+        if: matrix.game == '1.40.8'
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y libcurl4-openssl-dev >/dev/null
+          mkdir -p /tmp/inc/libcurl && ln -sfn "$(dirname "$(find /usr/include -path '*curl/curl.h' | head -1)")" /tmp/inc/libcurl/shared
+          g++ -std=c++20 -DVERSION='"test"' -Itest/stub -Iinclude -I/tmp/inc -Iextern/includes test/ranked.cpp src/Ranked.cpp src/Net.cpp -lcurl -lpthread -o /tmp/ranked
+          python3 test/ranked.py /tmp/ranked
       - name: Pack
         run: |
           if [ -f qpm2.json ]; then
@@ -75,8 +83,8 @@ jobs:
             qpm qmod manifest
             qpm qmod zip BeatSurgeon.qmod
           fi
-          # built against the oldest logging library so it loads with that one and with every newer one
-          unzip -oq BeatSurgeon.qmod mod.json -d /tmp/pack && sed -i 's/"=4.6.4"/"^4.6.4"/' /tmp/pack/mod.json
+          # "=" means built against the oldest version, so it loads with that one and with every newer one
+          unzip -oq BeatSurgeon.qmod mod.json -d /tmp/pack && sed -i 's/"=\([0-9.]*\)"/"^\1"/' /tmp/pack/mod.json
           ! grep -F '"=' /tmp/pack/mod.json
           (cd /tmp/pack && zip -q "$OLDPWD/BeatSurgeon.qmod" mod.json)
           unzip -p BeatSurgeon.qmod mod.json; unzip -l BeatSurgeon.qmod

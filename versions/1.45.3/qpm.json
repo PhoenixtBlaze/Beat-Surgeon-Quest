@@ -39,7 +39,7 @@
     },
     {
       "id": "bsml",
-      "versionRange": "^0.6.0",
+      "versionRange": "=0.6.5",
       "additionalData": {}
     },
     {
