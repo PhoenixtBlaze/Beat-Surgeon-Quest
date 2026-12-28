@@ -2,7 +2,7 @@
 
 A standalone Quest port of [Beat Surgeon](https://github.com/PhoenixtBlaze/BeatSurgeon) by **PhoenixBlaze0**, for Beat Saber **1.40.8**, **1.45.3** and **1.47**. Your Twitch chat gets to mess with your gameplay.
 
-The idea, the effects and their settings are Phoenix's work. If you enjoy it, support him on [Twitch](https://www.twitch.tv/phoenixblaze0). Ported by iamgage.
+The idea, the effects and their settings are Phoenix's work. If you enjoy it, support him on [Twitch](https://www.twitch.tv/phoenixblaze0). Quest port by iamgage and PhoenixBlaze0.
 
 Effects might not work properly. The assets are not ready for Quest yet and are being worked on.
 
@@ -55,7 +55,8 @@ Floating chat is a beta feature and is not included. ChatPlex chat intake is not
 
 ## Credits
 
-The icons and the menu design are from Beat Surgeon for PC by PhoenixBlaze0.
+- **[PhoenixBlaze0](https://github.com/PhoenixtBlaze)** made Beat Surgeon, its icons and its menu design. For the Quest version he wrote the YouTube and Patreon logins, EventSub, Multiplayer+ sync, the Integration API and much of the 1.2.0 update. His commits show up under Cursor, the tool he wrote them with.
+- **[iamgage](https://github.com/iamgage)** made the Quest port and its versions for 1.40.8, 1.45.3 and 1.47.
 
 Checking supporter passes uses [ed25519](https://github.com/orlp/ed25519) by Orson Peters.
 

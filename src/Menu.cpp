@@ -143,7 +143,7 @@ namespace Surgeon::Menu {
 
         void Credits(Node page, float w, float y) {
             Text(page, 2, y, 42, 7, 4, []() { return "Made by PhoenixBlaze0"; }, Orange);
-            Text(page, 46, y, w - 92, 7, 2.8f, []() { return "Quest port by iamgage"; }, Grey);
+            Text(page, 46, y, w - 92, 7, 2.8f, []() { return "Quest port by iamgage and PhoenixBlaze0"; }, Grey);
             Text(page, w - 44, y, 42, 7, 3.5f, []() { return Account::Supporter() ? "Supporter features unlocked" : ""; }, Green, Side::Right);
             Button(page, w - 40, y, 38, 7, "Support this project", []() { OpenLink("https://www.twitch.tv/phoenixblaze0"); }, "Opens PhoenixBlaze0's Twitch channel. Supporters unlock more commands", []() { return !Account::Supporter(); });
         }
