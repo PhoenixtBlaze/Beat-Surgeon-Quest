@@ -2,7 +2,6 @@
 
 #include "Twitch.hpp"
 
-#include <dlfcn.h>
 #include <jni.h>
 
 #include <algorithm>
@@ -20,6 +19,8 @@
 #include "Sub.hpp"
 #include "main.hpp"
 
+extern JavaVM* modloader_jvm; // from scotland2
+
 namespace Surgeon::Twitch {
     namespace {
         std::atomic<int> turn = 0; // a new connection makes the old one stop
@@ -27,21 +28,7 @@ namespace Surgeon::Twitch {
         std::string status = "Not connected";
         jobject openSocket = nullptr; // global ref to the live SSLSocket
 
-        JavaVM* Vm() {
-            static JavaVM* vm = []() -> JavaVM* {
-                JavaVM* found = nullptr;
-                jsize count = 0;
-                auto get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
-                if (!get) {
-                    if (void* art = dlopen("libart.so", RTLD_NOW))
-                        get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(art, "JNI_GetCreatedJavaVMs");
-                }
-                if (get)
-                    get(&found, 1, &count);
-                return count > 0 ? found : nullptr;
-            }();
-            return vm;
-        }
+        JavaVM* Vm() { return modloader_jvm; }
 
         JNIEnv* Env() {
             auto vm = Vm();
@@ -161,7 +148,7 @@ namespace Surgeon::Twitch {
         void Read(std::string const& line) {
             if (line[0] == '@' && line.find(" :tmi.twitch.tv USERNOTICE #") == line.find(' ')) {
                 auto tags = Tags(line.substr(1, line.find(' ') - 1));
-                if (!Elsewhere(tags) && !Sub::Live())
+                if (!Elsewhere(tags) && !Sub::Live(tags["msg-id"] == "raid" ? "channel.raid" : "channel.subscribe"))
                     Later([tags]() {
                         if (auto event = Events::Read(tags))
                             Events::Add(*event);
@@ -246,6 +233,8 @@ namespace Surgeon::Twitch {
             env->CallVoidMethod(params, env->GetMethodID(env->FindClass("javax/net/ssl/SSLParameters"), "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), env->NewStringUTF("HTTPS"));
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V"), params);
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "startHandshake", "()V"));
+            if (!Ok(env))
+                return fail();
             env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "setSoTimeout", "(I)V"), 60000);
             if (!Ok(env))
                 return fail();
@@ -330,8 +319,11 @@ namespace Surgeon::Twitch {
             std::lock_guard guard(lock);
             int mine = ++turn;
             if (openSocket) {
-                if (auto env = Env())
+                if (Frame frame(Env()); frame.ok) {
+                    auto env = frame.env;
                     env->CallVoidMethod(openSocket, env->GetMethodID(env->GetObjectClass(openSocket), "close", "()V"));
+                    Ok(env);
+                }
                 openSocket = nullptr; // the reading thread deletes the global ref
             }
             status = std::move(text);
@@ -358,7 +350,10 @@ namespace Surgeon::Twitch {
             return;
         }
         int mine = Stop("Connecting to " + clean);
-        std::thread([clean, mine]() { Guard("Reading chat", [&]() { Run(clean, mine); }); }).detach();
+        std::thread([clean, mine]() {
+            Guard("Reading chat", [&]() { Run(clean, mine); });
+            Vm()->DetachCurrentThread(); // Android ends the game when a thread leaves without this
+        }).detach();
         RefreshMenus();
     }
 

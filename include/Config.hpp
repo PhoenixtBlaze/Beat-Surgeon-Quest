@@ -35,6 +35,7 @@ namespace Surgeon {
         bool bitEffects = false, subEffects = false, followEffects = false, raidEffects = false;
         bool replies = true; // write in chat, when signed in
         bool multiplayerEffects = true;
+        bool ownRewards = false; // the rewards 1.1.0 shared with the PC mod have been switched off
         bool integrationApi = false; // off until the player turns it on
         int integrationPort = 47832;
         std::string bombFont = "Default";

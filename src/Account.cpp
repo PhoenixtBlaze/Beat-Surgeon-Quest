@@ -73,7 +73,7 @@ namespace Surgeon::Account {
         // Only used by the login's thread
         std::string access, refresh, userId, login;
         int64_t expires = 0;
-        Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{};
+        Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{}, nextMissed{};
         bool syncWanted = false, syncOff = false, followsKnown = false, away = false;
         std::string loginState;
         int loginTries = 0;
@@ -391,6 +391,20 @@ namespace Surgeon::Account {
                 syncAt = Clock::now() + seconds(30);
                 return;
             }
+            if (!config.ownRewards) {
+                // 1.1.0 used the PC mod's titles. Left on, viewers would pay for rewards that Quest no longer sees.
+                bool done = true;
+                constexpr std::string_view Own = "Beat Saber Quest : ", Old = "Beat Saber : ";
+                for (auto& one : list->GetArray())
+                    for (auto& text : Texts)
+                        if (Flag(one, "is_enabled") && Word(one, "title") == std::string(Old) + std::string(text.title).substr(Own.size()))
+                            done &= Twitch("PATCH", path + "&id=" + Word(one, "id"), "{\"is_enabled\":false}").Good();
+                if (done)
+                    Later([]() {
+                        config.ownRewards = true;
+                        config.Save();
+                    });
+            }
             for (int i = 0; i < CommandCount; i++) {
                 auto& want = wanted[i];
                 Value const* have = nullptr;
@@ -521,10 +535,13 @@ namespace Surgeon::Account {
                 CheckPass();
             if (syncWanted && now >= syncAt)
                 Sync();
-            if (config.followEffects && now >= nextFollows && !Sub::Live())
+            if (config.followEffects && now >= nextFollows && !Sub::Live("channel.follow"))
                 Follows();
-            if (now >= nextPoints && !rewardIds.empty() && !Sub::Live())
+            // Asked now and then even while Twitch sends them, for the ones from before a reconnect
+            if (now >= nextPoints && !rewardIds.empty() && (now >= nextMissed || !Sub::Live("channel.channel_points_custom_reward_redemption.add"))) {
+                nextMissed = now + std::chrono::seconds(30);
                 Points();
+            }
         }
 
         void Run() {
