@@ -1,9 +1,15 @@
+import time
 """Checks that the headset can load the mod: python3 tools/check.py <qmod> <game version> <nm> <system lib folder> <other libs...>
 Gets the oldest mods it could meet (the core mods of that game version, or the version the qmod itself downloads)
 and looks for everything the mod needs in them. Something missing would keep the whole mod from loading."""
 import io, json, subprocess, sys, tempfile, urllib.request, zipfile, glob
 qmod, game, nm, system, *others = sys.argv[1:]
-get = lambda url: urllib.request.urlopen(url, timeout=60).read()
+def get(url, tries=6):
+    try: return urllib.request.urlopen(url, timeout=60).read()
+    except OSError: # GitHub is busy now and then
+        if tries < 2: raise
+        time.sleep(10)
+        return get(url, tries - 1)
 core = {m["id"]: m for m in json.loads(get("https://raw.githubusercontent.com/QuestPackageManager/bs-coremods/main/core_mods.json"))[game]["mods"]}
 num = lambda v: tuple(int(x) for x in v.split("+")[0].split("-")[0].split("."))
 def fits(version, wanted):
