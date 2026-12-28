@@ -19,10 +19,12 @@
 #include <tuple>
 #include <vector>
 
+#include "Account.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
 #include "Net.hpp"
+#include "Ranked.hpp"
 #include "Store.hpp"
 #include "Wire.hpp"
 #include "main.hpp"
@@ -53,7 +55,8 @@ namespace Surgeon::Room {
         std::set<std::string> seenRequests;
         std::deque<std::string> requestOrder;
         std::map<std::string, Clock::time_point> forwardHold;
-        std::vector<std::string> activeKeys;
+        std::map<std::string, Clock::time_point> activeKeys;
+        Clock::time_point glitterReady{};
         struct Wait { std::string command, user, key; };
         std::deque<Wait> roomQueue;
         int oneShot = 0;
@@ -91,6 +94,69 @@ namespace Surgeon::Room {
 
         bool SyncedKey(std::string const& key) {
             return key == "rainbow" || key == "notecolor" || key == "ghost" || key == "disappear" || key == "faster" || key == "superfast" || key == "slower" || key == "flashbang" || key == "bomb" || key == "glitter" || key == "raid" || key == "fmsg" || key == "smsg" || key == "subcubes";
+        }
+
+        bool DurationKey(std::string const& key) {
+            return key == "rainbow" || key == "notecolor" || key == "ghost" || key == "disappear" || key == "faster" || key == "superfast" || key == "slower";
+        }
+
+        bool ExtraKey(std::string const& key) {
+            return key == "glitter" || key == "raid" || key == "fmsg" || key == "smsg" || key == "subcubes";
+        }
+
+        bool HostAllowsKey(std::string const& key) {
+            if (key == "rainbow" || key == "notecolor") return config.on[Rainbow];
+            if (key == "disappear") return config.on[Disappear];
+            if (key == "ghost") return config.on[Ghost];
+            if (key == "bomb") return config.on[Bomb];
+            if (key == "faster") return config.on[Faster];
+            if (key == "superfast") return config.on[SuperFast];
+            if (key == "slower") return config.on[Slower];
+            if (key == "flashbang") return config.on[Flashbang];
+            if (key == "glitter") return config.bitEffects;
+            if (key == "raid") return config.raidEffects;
+            if (key == "fmsg") return config.followEffects;
+            if (key == "smsg" || key == "subcubes") return config.subEffects;
+            return false;
+        }
+
+        void PruneExpiredLocked(Clock::time_point now) {
+            for (auto it = activeKeys.begin(); it != activeKeys.end();) {
+                if (now >= it->second)
+                    it = activeKeys.erase(it);
+                else
+                    ++it;
+            }
+        }
+
+        void QueuePublishLocked(std::string const& command, std::string const& user, std::string const& key, Clock::time_point now) {
+            if (DurationKey(key))
+                activeKeys[key] = now + std::chrono::seconds(std::max(5, config.effectSeconds) + 2);
+            std::string token = "mp" + epoch + std::to_string(++oneShot);
+            pendingCommand = command + " #" + token;
+            pendingUser = user;
+            publishNow = true;
+            seenTokens.erase(token);
+        }
+
+        void PumpRoomQueue() {
+            if (!Host())
+                return;
+            auto now = Clock::now();
+            std::lock_guard guard(lock);
+            PruneExpiredLocked(now);
+            if (publishNow || roomQueue.empty())
+                return;
+            for (auto it = roomQueue.begin(); it != roomQueue.end(); ++it) {
+                bool isDuration = DurationKey(it->key);
+                bool alreadyActive = activeKeys.count(it->key) > 0;
+                if (!isDuration || alreadyActive || (int) activeKeys.size() < MaxActive) {
+                    Wait next = std::move(*it);
+                    roomQueue.erase(it);
+                    QueuePublishLocked(next.command, next.user, next.key, now);
+                    return;
+                }
+            }
         }
 
         std::string Strip(std::string text) {
@@ -371,7 +437,7 @@ namespace Surgeon::Room {
                         requestOrder.pop_front();
                     }
                 }
-                Later([command, user]() { Admit(command, user); });
+                Later([command, user]() { Admit(command, user, false, true); });
                 return;
             }
             if (type != "host_state")
@@ -527,13 +593,13 @@ namespace Surgeon::Room {
             if (!clientId.empty())
                 return;
             clientId = Store::LoadNamed("mp");
-            if (clientId.size() >= 8)
-                return;
-            std::random_device random;
-            clientId.clear();
-            for (int i = 0; i < 16; i++)
-                clientId += "0123456789abcdef"[random() & 15];
-            Store::SaveNamed("mp", clientId);
+            if (clientId.size() < 8) {
+                std::random_device random;
+                clientId.clear();
+                for (int i = 0; i < 16; i++)
+                    clientId += "0123456789abcdef"[random() & 15];
+                Store::SaveNamed("mp", clientId);
+            }
             epoch = clientId.substr(0, 8);
         }
     }
@@ -552,6 +618,7 @@ namespace Surgeon::Room {
         }
         for (auto& one : batch)
             Take(one);
+        PumpRoomQueue();
         ApplyPending();
     }
 
@@ -600,32 +667,59 @@ namespace Surgeon::Room {
         return true;
     }
 
-    void Publish(std::string const& command, std::string const& user) { Admit(command, user); }
+    void Publish(std::string const& command, std::string const& user) { Admit(command, user, false, false); }
 
-    void Admit(std::string const& command, std::string const& user) {
-        if (!Host() || command.empty() || !SyncedKey(Canon(command)))
-            return;
+    std::string Admit(std::string const& command, std::string const& user, bool fromPoints, bool fromRemote) {
+        if (!Host())
+            return "not room host";
+        if (command.empty())
+            return "missing command";
         auto key = Canon(command);
-        std::string token;
-        {
-            std::lock_guard guard(lock);
-            bool active = std::find(activeKeys.begin(), activeKeys.end(), key) != activeKeys.end();
-            if (!active && (int) activeKeys.size() >= MaxActive) {
-                if (roomQueue.size() >= 32)
-                    return;
-                roomQueue.push_back({command, user, key});
-                return;
+        if (!SyncedKey(key))
+            return "unsupported room command";
+        if (!fromPoints && Chat::Paused())
+            return "turned off by a moderator";
+        if (!Effects::InMap())
+            return "not in a map";
+        if (Ranked::Blocks())
+            return "ranked map";
+        if ((!fromPoints || fromRemote) && !HostAllowsKey(key))
+            return "that command is off";
+        if (ExtraKey(key)) {
+            if (fromRemote && !Account::Supporter())
+                return "needs a Beat Surgeon supporter";
+            if (key == "glitter") {
+                auto now = Clock::now();
+                if (now < glitterReady)
+                    return "on cooldown";
+                glitterReady = now + std::chrono::seconds(10);
             }
-            if (!active)
-                activeKeys.push_back(key);
-            token = "mp" + epoch + std::to_string(++oneShot);
-            pendingCommand = command + " #" + token;
-            pendingUser = user;
-            publishNow = true;
         }
-        // Remember the token so the host applies its own echo.
+        auto now = Clock::now();
         std::lock_guard guard(lock);
-        seenTokens.erase(token);
+        PruneExpiredLocked(now);
+        bool isDuration = DurationKey(key);
+        bool active = activeKeys.count(key) > 0;
+        if (publishNow || (isDuration && !active && (int) activeKeys.size() >= MaxActive)) {
+            if (roomQueue.size() >= 32)
+                return "room queue is full";
+            roomQueue.push_back({command, user, key});
+            return "";
+        }
+        QueuePublishLocked(command, user, key, now);
+        return "";
+    }
+
+    void NotifyEffectEnded(std::string const& key) {
+        auto canon = Canon(key);
+        std::lock_guard guard(lock);
+        activeKeys.erase(canon);
+    }
+
+    void ResetActive() {
+        std::lock_guard guard(lock);
+        activeKeys.clear();
+        roomQueue.clear();
     }
 
     int Cooldown(std::string const& command) {

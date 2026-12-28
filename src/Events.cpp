@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <deque>
 
+#include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
 #include "Ranked.hpp"
@@ -24,7 +25,7 @@ namespace Surgeon::Events {
                 default: return config.raidEffects;
             }
         }
-        bool Now() { return Effects::Playing() && !Effects::Multiplayer() && !Ranked::Blocks(); }
+        bool Now() { return !Chat::Paused() && Effects::Playing() && !Effects::Multiplayer() && !Ranked::Blocks(); }
 
         int Spread(int value, int min, int max, int least, int most) { return std::clamp(least + (value - min) * (most - least + 1) / (max - min + 1), least, most); }
     }
@@ -109,7 +110,7 @@ namespace Surgeon::Events {
     }
 
     void Add(Event event) {
-        if (!Wanted(event.kind))
+        if (Chat::Paused() || !Wanted(event.kind))
             return;
         if (Now()) {
             Play(event);

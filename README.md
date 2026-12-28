@@ -45,10 +45,6 @@ Press **Connect Twitch** under **Live Services** to also get follows, chat repli
 
 If you or the viewer supports Beat Surgeon, chat can also use `!glitter <bits>`, `!raid <raiders>`, `!smsg <text>`, `!subcubes <notes>` and `!fmsg <text>`.
 
-## Other logins
-
-Under **Live Services** you can connect YouTube live chat and Patreon through the same Beat Surgeon server as on PC. The Integration API stays off until you turn it on under **Settings**. It listens only on this headset.
-
 ## Not in this version
 
 Floating chat is a beta feature and is not included. ChatPlex chat intake is not available on the Quest ChatPlex SDK. Extra supporter bomb fonts, explosions, raid cuts and outlines need the PC effect bundle, which is not in this build. Effects might not work properly because those Quest assets are not ready and are being worked on.

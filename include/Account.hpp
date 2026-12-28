@@ -16,8 +16,8 @@ namespace Surgeon::Account {
     std::string Access();
     std::string UserId();
     void NoteReward(std::string const& id);
-    void PauseRewards();
-    void ResumeRewards();
+    // Disables channel point rewards on app exit, waiting up to 5 seconds so Twitch receives it.
+    void DisableRewardsOnQuit();
     // The streamer supports Beat Surgeon
     bool Supporter();
     int Tier();

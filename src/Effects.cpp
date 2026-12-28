@@ -70,7 +70,7 @@ namespace Surgeon::Effects {
             bool left;
             bool ghost = false, disappear = false, overlaysHidden = false;
             std::vector<MeshRenderer*> cubes, overlays;
-            GameObject* bomb = nullptr;
+            SafePtrUnity<GameObject> bomb;
         };
         std::unordered_map<NoteControllerBase*, Note> notes;
 
@@ -86,20 +86,21 @@ namespace Surgeon::Effects {
         float speedFactor = 1, normalScale = 1;
         bool scaled = false;
 
-        struct Light { TubeBloomPrePassLight* light; Color color; float power; };
+        struct Light { SafePtrUnity<TubeBloomPrePassLight> light; Color color; float power; };
         std::vector<Light> lights, cachedLights;
         float flashAge = -1;
         bool flashHeld = false;
 
         struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age = 0; };
         std::list<Text> texts;
-        std::vector<TMPro::TextMeshPro*> spareTexts;
-        TMPro::TMP_FontAsset* font = nullptr;
+        std::vector<SafePtrUnity<TMPro::TextMeshPro>> spareTexts;
+        SafePtrUnity<TMPro::TMP_FontAsset> font;
 
+        SafePtrUnity<GameObject> poolRoot;
         SafePtrUnity<Mesh> bombMesh;
         SafePtrUnity<Material> bombLook;
         Vector3 bombScale{1, 1, 1};
-        std::vector<GameObject*> spareBombs;
+        std::vector<SafePtrUnity<GameObject>> spareBombs;
         SafePtrUnity<BombExplosionEffect> explosion;
 
         struct Look { uint8_t r, g, b; int sparkles, pieces; };
@@ -169,16 +170,27 @@ namespace Surgeon::Effects {
             }
         }
 
+        Transform* PoolParent() {
+            return poolRoot ? poolRoot->get_transform() : nullptr;
+        }
+
+        void ParkBomb(SafePtrUnity<GameObject>& bomb) {
+            if (bomb) {
+                bomb->SetActive(false);
+                bomb->get_transform()->SetParent(PoolParent(), false);
+                if (spareBombs.size() < BombPool * 2)
+                    spareBombs.push_back(bomb);
+                else
+                    Object::Destroy(bomb.ptr());
+            }
+            bomb = nullptr;
+        }
+
         // Puts a note back the way the game made it
         void Restore(Note& note) {
             Show(note.cubes, true);
             Show(note.overlays, true);
-            if (note.bomb) {
-                note.bomb->SetActive(false);
-                note.bomb->get_transform()->SetParent(nullptr, false);
-                spareBombs.push_back(note.bomb);
-            }
-            note.bomb = nullptr;
+            ParkBomb(note.bomb);
         }
 
         void Forget(NoteControllerBase* controller) {
@@ -219,8 +231,10 @@ namespace Surgeon::Effects {
             }
             GameObject* bomb = nullptr;
             while (!spareBombs.empty() && !bomb) {
-                bomb = spareBombs.back();
+                auto candidate = spareBombs.back();
                 spareBombs.pop_back();
+                if (candidate)
+                    bomb = candidate.ptr();
             }
             if (!bomb)
                 bomb = GameObject::New_ctor("BeatSurgeonBomb");
@@ -260,9 +274,12 @@ namespace Surgeon::Effects {
                 auto text = spareTexts.back();
                 spareTexts.pop_back();
                 if (text)
-                    return text;
+                    return text.ptr();
             }
-            auto text = GameObject::New_ctor("BeatSurgeonText")->AddComponent<TMPro::TextMeshPro*>();
+            auto obj = GameObject::New_ctor("BeatSurgeonText");
+            if (auto parent = PoolParent())
+                obj->get_transform()->SetParent(parent, false);
+            auto text = obj->AddComponent<TMPro::TextMeshPro*>();
             text->get_rectTransform()->set_sizeDelta({12, 4});
             text->set_richText(false); // viewers write this
             text->set_enableWordWrapping(true);
@@ -271,12 +288,17 @@ namespace Surgeon::Effects {
             return text;
         }
 
-        void FreeText(TMPro::TextMeshPro* text) {
+        void FreeText(SafePtrUnity<TMPro::TextMeshPro> text) {
             if (!text)
                 return;
             text->set_text("");
             text->get_gameObject()->SetActive(false);
-            spareTexts.push_back(text);
+            if (auto parent = PoolParent())
+                text->get_transform()->SetParent(parent, false);
+            if (spareTexts.size() < TextPool * 2)
+                spareTexts.push_back(text);
+            else
+                Object::Destroy(text->get_gameObject());
         }
 
         void Say(std::string const& what, Vector3 where) {
@@ -284,7 +306,7 @@ namespace Surgeon::Effects {
             auto text = TakeText();
             text->get_gameObject()->SetActive(true);
             if (font)
-                text->set_font(font);
+                text->set_font(font.ptr());
             text->set_text(what);
 
             Vector3 forward(0, 0, 1);
@@ -298,7 +320,7 @@ namespace Surgeon::Effects {
             text->get_transform()->set_position(from);
             text->get_transform()->set_rotation(Quaternion::LookRotation(forward, Vector3(0, 1, 0)));
             if (texts.size() >= 12) {
-                FreeText(texts.front().text.ptr());
+                FreeText(texts.front().text);
                 texts.pop_front();
             }
             auto& moving = texts.emplace_back();
@@ -314,7 +336,7 @@ namespace Surgeon::Effects {
                 t.age += passed;
                 float at = t.age / std::max(1, config.textSeconds);
                 if (at >= 1) {
-                    FreeText(t.text.ptr());
+                    FreeText(t.text);
                     return true;
                 }
                 auto transform = t.text->get_transform();
@@ -391,12 +413,15 @@ namespace Surgeon::Effects {
             for (auto& text : texts)
                 if (text.text)
                     Object::Destroy(text.text->get_gameObject());
-            for (auto text : spareTexts)
+            for (auto& text : spareTexts)
                 if (text)
                     Object::Destroy(text->get_gameObject());
-            for (auto bomb : spareBombs)
+            for (auto& bomb : spareBombs)
                 if (bomb)
-                    Object::Destroy(bomb);
+                    Object::Destroy(bomb.ptr());
+            if (poolRoot)
+                Object::Destroy(poolRoot.ptr());
+            poolRoot = nullptr;
             texts.clear();
             spareTexts.clear();
             spareBombs.clear();
@@ -427,6 +452,7 @@ namespace Surgeon::Effects {
             speedFactor = 1;
             scaled = false;
             demoRunning = false;
+            Room::ResetActive();
         }
 
         void RunDemo() {
@@ -512,6 +538,7 @@ namespace Surgeon::Effects {
     }
 
     bool Flashbang() {
+        std::erase_if(cachedLights, [](Light const& l) { return !l.light || !l.light->get_isActiveAndEnabled(); });
         if (cachedLights.empty())
             for (auto light : Resources::FindObjectsOfTypeAll<TubeBloomPrePassLight*>())
                 if (light && light->get_isActiveAndEnabled())
@@ -550,10 +577,13 @@ namespace Surgeon::Effects {
 
     void MapLoaded() {
         Reset();
+        poolRoot = GameObject::New_ctor("BeatSurgeonPool");
         RememberBomb();
         RememberFont();
         for (int i = 0; i < BombPool; i++) {
             auto bomb = GameObject::New_ctor("BeatSurgeonBomb");
+            if (auto parent = PoolParent())
+                bomb->get_transform()->SetParent(parent, false);
             if (bombMesh)
                 bomb->AddComponent<MeshFilter*>()->set_sharedMesh(bombMesh.ptr());
             if (bombLook)
@@ -619,10 +649,22 @@ namespace Surgeon::Effects {
         }
         RunDemo();
 
-        bool wasGhost = ghostLeft > 0, wasDisappear = disappearLeft > 0;
+        bool wasRainbow = rainbowLeft > 0, wasColor = colorLeft > 0, wasGhost = ghostLeft > 0, wasDisappear = disappearLeft > 0, wasSpeed = speedLeft > 0;
         for (auto left : {&rainbowLeft, &colorLeft, &disappearLeft, &ghostLeft, &speedLeft})
             *left = std::max(0.0f, *left - passed);
         bool ghostOver = wasGhost && ghostLeft <= 0, disappearOver = wasDisappear && disappearLeft <= 0;
+        if (wasRainbow && rainbowLeft <= 0)
+            Room::NotifyEffectEnded("rainbow");
+        if (wasColor && colorLeft <= 0)
+            Room::NotifyEffectEnded("notecolor");
+        if (disappearOver)
+            Room::NotifyEffectEnded("disappear");
+        if (ghostOver)
+            Room::NotifyEffectEnded("ghost");
+        if (wasSpeed && speedLeft <= 0 && speedKind >= 0 && speedKind < CommandCount) {
+            Room::NotifyEffectEnded(Commands[speedKind].key);
+            speedKind = -1;
+        }
         bombWait = std::max(0.0f, bombWait - passed);
         hue = std::fmod(hue + passed * RainbowSpeed, 1.0f);
         Color left = Hue(hue), right = Hue(std::fmod(hue + 0.5f, 1.0f));
@@ -702,15 +744,11 @@ namespace Surgeon::Effects {
     }
 
     void NoteGone(ColorNoteVisuals* visuals) {
-        // the game is taking its notes apart, so there is nothing to put back
+        // The note's GameObject hierarchy is being destroyed by Unity; never return its child bomb to the pool.
         std::erase_if(notes, [&](auto& entry) {
             if (entry.second.visuals != visuals)
                 return false;
-            if (entry.second.bomb) {
-                entry.second.bomb->SetActive(false);
-                entry.second.bomb->get_transform()->SetParent(nullptr, false);
-                spareBombs.push_back(entry.second.bomb);
-            }
+            entry.second.bomb = nullptr;
             if (bombNote == entry.first)
                 bombNote = nullptr;
             return true;
@@ -726,10 +764,7 @@ namespace Surgeon::Effects {
             bombs.pop_front();
         if (auto it = notes.find(bombNote); it != notes.end() && it->second.bomb) {
             // the cube stays hidden, it is about to disappear anyway
-            it->second.bomb->SetActive(false);
-            it->second.bomb->get_transform()->SetParent(nullptr, false);
-            spareBombs.push_back(it->second.bomb);
-            it->second.bomb = nullptr;
+            ParkBomb(it->second.bomb);
         }
         bombNote = nullptr;
         bombWait = BombPause;

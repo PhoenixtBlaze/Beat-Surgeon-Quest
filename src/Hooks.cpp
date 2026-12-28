@@ -1,9 +1,8 @@
-#include "Api.hpp"
 #include "Chat.hpp"
 #include "Effects.hpp"
-#include "Room.hpp"
 #include "Events.hpp"
 #include "Ranked.hpp"
+#include "Room.hpp"
 #include "main.hpp"
 
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
@@ -52,7 +51,6 @@ MAKE_HOOK_MATCH(SongFrame, &AudioTimeSyncController::Update, void, AudioTimeSync
         Surgeon::Events::Tick();
         Surgeon::Chat::Tick();
         Surgeon::Room::Tick();
-        Surgeon::Api::Apply();
     });
 }
 

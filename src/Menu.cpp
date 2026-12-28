@@ -5,11 +5,10 @@
 #include <utility>
 
 #include "Account.hpp"
-#include "Api.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
-#include "Links.hpp"
+#include "Sub.hpp"
 #include "Room.hpp"
 #include "Twitch.hpp"
 
@@ -106,6 +105,7 @@ namespace Surgeon::Menu {
                 Tile(page, (w - (4 * (size + 1) - 1)) / 2 + i * (size + 1), y, size, (Icon) (IconBit + i), [i]() { return config.*Events[i].on; }, [i]() {
                     config.*Events[i].on = !(config.*Events[i].on);
                     Changed();
+                    Sub::Sync();
                 }, Events[i].hint);
         }
 
@@ -165,35 +165,28 @@ namespace Surgeon::Menu {
         }
 
         void LiveServices(Node page, Node keyboard) {
-            Text(page, 6, 12, 18, 9, 5, []() { return "Twitch:"; }, Grey);
-            Text(page, 25, 12, 80, 9, 4.5f, Account::Status, White, Side::Left, true);
-            Button(page, 19, 23, 35, 8, "Connect Twitch", Account::SignIn, "Opens the browser to link your Twitch account, for channel points, follows and chat replies");
-            Button(page, 56, 23, 35, 8, "Log Out Twitch", Account::SignOut, "Disconnect your linked Twitch account from Beat Surgeon");
-            Text(page, 6, 32, 98, 5, 3.2f, Links::YouTubeStatus, White, Side::Left, true);
-            Button(page, 6, 37, 46, 6, "Connect YouTube", Links::SignInYouTube, "Opens the browser to link YouTube live chat");
-            Button(page, 56, 37, 46, 6, "Log Out YouTube", Links::SignOutYouTube, "Disconnect YouTube");
-            Text(page, 6, 44, 98, 5, 3.2f, Links::PatreonStatus, White, Side::Left, true);
-            Button(page, 6, 49, 46, 6, "Connect Patreon", Links::SignInPatreon, "Opens the browser to link Patreon");
-            Button(page, 56, 49, 46, 6, "Log Out Patreon", Links::SignOutPatreon, "Disconnect Patreon");
-            Text(page, 6, 56, 18, 6, 4, []() { return "Chat:"; }, Grey);
-            Text(page, 25, 56, 80, 6, 3.4f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
+            Text(page, 6, 14, 18, 9, 5, []() { return "Twitch:"; }, Grey);
+            Text(page, 25, 14, 80, 9, 4.5f, Account::Status, White, Side::Left, true);
+            Button(page, 19, 26, 35, 8, "Connect Twitch", Account::SignIn, "Opens the browser to link your Twitch account, for channel points, follows and chat replies");
+            Button(page, 56, 26, 35, 8, "Log Out Twitch", Account::SignOut, "Disconnect your linked Twitch account from Beat Surgeon");
+            Text(page, 6, 40, 18, 7, 4.5f, []() { return "Chat:"; }, Grey);
+            Text(page, 25, 40, 80, 7, 3.8f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
             typed = config.channel;
-            Text(page, 6, 63, 28, 6, 3.6f, []() { return "Twitch channel"; });
-            Field(page, 35, 63, 69, []() { return typed.empty() ? "Press to type" : typed; }, [keyboard]() {
+            Text(page, 6, 51, 28, 7, 4, []() { return "Twitch channel"; });
+            Field(page, 35, 51, 69, []() { return typed.empty() ? "Press to type" : typed; }, [keyboard]() {
                 Type(keyboard, "Your Twitch channel", typed, 25, [](std::string text) {
                     typed = text;
                     ConnectChat();
                 });
             });
-            Button(page, 19, 71, 35, 7, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
-            Button(page, 56, 71, 35, 7, "Stop Reading", []() {
+            Button(page, 19, 63, 35, 8, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
+            Button(page, 56, 63, 35, 8, "Stop Reading", []() {
                 notice.clear();
                 config.connect = false;
                 config.Save();
                 Twitch::Disconnect();
             });
-            Text(page, 6, 79, 98, 5, 3.2f, Room::Status, Grey, Side::Middle, true);
-            Text(page, 6, 84, 98, 5, 3.2f, Api::Status, Grey, Side::Middle, true);
+            Text(page, 6, 76, 98, 6, 3.4f, Room::Status, Grey, Side::Middle, true);
         }
 
         void ChatSettings(Node page) {
@@ -227,7 +220,6 @@ namespace Surgeon::Menu {
                 });
             });
             Switch(page, 10, 68, 90, "Multiplayer+ effects", &Config::multiplayerEffects, "Lets effects run in a Multiplayer+ room after the room sync connects. Other multiplayer stays blocked");
-            Switch(page, 10, 76, 90, "Integration API", &Config::integrationApi, "Opens the local Integration API on this headset only. Off until you turn it on");
         }
     }
 

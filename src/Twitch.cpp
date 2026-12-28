@@ -43,19 +43,35 @@ namespace Surgeon::Twitch {
             return vm;
         }
 
-        JNIEnv* Env() {
-            auto vm = Vm();
-            if (!vm)
-                return nullptr;
+        // Ensures any std::thread that attaches to the Android JVM detaches cleanly before exiting.
+        struct JniAttach {
+            JavaVM* vm = nullptr;
             JNIEnv* env = nullptr;
-            if (vm->GetEnv((void**) &env, JNI_VERSION_1_6) == JNI_OK)
-                return env;
-            return vm->AttachCurrentThread(&env, nullptr) == JNI_OK ? env : nullptr;
-        }
+            bool attached = false;
+
+            JniAttach() : vm(Vm()) {
+                if (!vm)
+                    return;
+                jint state = vm->GetEnv((void**) &env, JNI_VERSION_1_6);
+                if (state == JNI_OK)
+                    return;
+                if (state == JNI_EDETACHED && vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+                    attached = true;
+                    return;
+                }
+                env = nullptr;
+            }
+            ~JniAttach() {
+                if (attached && vm)
+                    vm->DetachCurrentThread();
+            }
+            JniAttach(JniAttach const&) = delete;
+            JniAttach& operator=(JniAttach const&) = delete;
+        };
 
         bool Ok(JNIEnv* env) {
-            if (!env->ExceptionCheck())
-                return true;
+            if (!env || !env->ExceptionCheck())
+                return env != nullptr;
             env->ExceptionClear();
             return false;
         }
@@ -74,8 +90,10 @@ namespace Surgeon::Twitch {
             if (!env || !socket)
                 return;
             Frame frame(env);
-            env->CallVoidMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "close", "()V"));
-            Ok(env);
+            if (frame.ok) {
+                env->CallVoidMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "close", "()V"));
+                Ok(env);
+            }
             env->DeleteGlobalRef(socket);
         }
 
@@ -97,6 +115,8 @@ namespace Surgeon::Twitch {
             if (!Ok(env) || !out)
                 return false;
             jbyteArray bytes = env->NewByteArray((jsize) data.size());
+            if (!Ok(env) || !bytes)
+                return false;
             env->SetByteArrayRegion(bytes, 0, (jsize) data.size(), (jbyte const*) data.data());
             jclass stream = env->FindClass("java/io/OutputStream");
             env->CallVoidMethod(out, env->GetMethodID(stream, "write", "([B)V"), bytes);
@@ -113,12 +133,14 @@ namespace Surgeon::Twitch {
             if (!Ok(env) || !in)
                 return -1;
             jbyteArray bytes = env->NewByteArray(size);
+            if (!Ok(env) || !bytes)
+                return -1;
             jint got = env->CallIntMethod(in, env->GetMethodID(env->FindClass("java/io/InputStream"), "read", "([B)I"), bytes);
             if (env->ExceptionCheck()) {
                 auto thrown = env->ExceptionOccurred();
                 env->ExceptionClear();
                 jclass timeout = env->FindClass("java/net/SocketTimeoutException");
-                bool quiet = thrown && env->IsInstanceOf(thrown, timeout);
+                bool quiet = thrown && timeout && env->IsInstanceOf(thrown, timeout);
                 if (thrown)
                     env->DeleteLocalRef(thrown);
                 return quiet ? 0 : -1;
@@ -126,7 +148,7 @@ namespace Surgeon::Twitch {
             if (got <= 0)
                 return -1;
             env->GetByteArrayRegion(bytes, 0, got, (jbyte*) part);
-            return got;
+            return Ok(env) ? got : -1;
         }
 
         // Twitch writes spaces and a few others differently in tags
@@ -161,10 +183,15 @@ namespace Surgeon::Twitch {
         void Read(std::string const& line) {
             if (line[0] == '@' && line.find(" :tmi.twitch.tv USERNOTICE #") == line.find(' ')) {
                 auto tags = Tags(line.substr(1, line.find(' ') - 1));
-                if (!Elsewhere(tags) && !Sub::Live())
+                if (!Elsewhere(tags))
                     Later([tags]() {
-                        if (auto event = Events::Read(tags))
+                        if (auto event = Events::Read(tags)) {
+                            if (event->kind == Events::Kind::Sub && Sub::LiveSubs())
+                                return;
+                            if (event->kind == Events::Kind::Raid && Sub::LiveRaids())
+                                return;
                             Events::Add(*event);
+                        }
                     });
                 return;
             }
@@ -210,51 +237,62 @@ namespace Surgeon::Twitch {
                 Later([m]() { Chat::Handle(m); });
         }
 
-        jobject Dial() {
-            auto env = Env();
+        jobject Dial(JNIEnv* env) {
             if (!env)
                 return nullptr;
             Frame frame(env, 64);
             if (!frame.ok)
                 return nullptr;
+            jclass plainClass = env->FindClass("java/net/Socket");
+            jclass addressClass = env->FindClass("java/net/InetSocketAddress");
             jclass contextClass = env->FindClass("javax/net/ssl/SSLContext");
-            jobject context = env->CallStaticObjectMethod(contextClass, env->GetStaticMethodID(contextClass, "getDefault", "()Ljavax/net/ssl/SSLContext;"));
-            if (!Ok(env) || !context)
-                return nullptr;
-            jobject factory = env->CallObjectMethod(context, env->GetMethodID(contextClass, "getSocketFactory", "()Ljavax/net/ssl/SSLSocketFactory;"));
-            if (!Ok(env) || !factory)
-                return nullptr;
             jclass factoryClass = env->FindClass("javax/net/ssl/SSLSocketFactory");
-            // Connect the plain socket first, then require the certificate name before the handshake.
-            jobject socket = env->CallObjectMethod(factory, env->GetMethodID(factoryClass, "createSocket", "()Ljava/net/Socket;"));
-            if (!Ok(env) || !socket)
+            jclass socketClass = env->FindClass("javax/net/ssl/SSLSocket");
+            jclass paramsClass = env->FindClass("javax/net/ssl/SSLParameters");
+            if (!Ok(env) || !plainClass || !addressClass || !contextClass || !factoryClass || !socketClass || !paramsClass)
                 return nullptr;
-            auto fail = [&]() {
-                env->CallVoidMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "close", "()V"));
-                Ok(env);
+            jstring host = env->NewStringUTF("irc.chat.twitch.tv");
+            jobject plain = env->NewObject(plainClass, env->GetMethodID(plainClass, "<init>", "()V"));
+            if (!Ok(env) || !plain || !host)
+                return nullptr;
+            auto closeObj = [&](jobject obj) -> jobject {
+                if (obj) {
+                    env->CallVoidMethod(obj, env->GetMethodID(env->GetObjectClass(obj), "close", "()V"));
+                    Ok(env);
+                }
                 return nullptr;
             };
-            jclass addressClass = env->FindClass("java/net/InetSocketAddress");
-            jobject address = env->NewObject(addressClass, env->GetMethodID(addressClass, "<init>", "(Ljava/lang/String;I)V"), env->NewStringUTF("irc.chat.twitch.tv"), 6697);
-            env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "connect", "(Ljava/net/SocketAddress;)V"), address);
+            jobject address = env->NewObject(addressClass, env->GetMethodID(addressClass, "<init>", "(Ljava/lang/String;I)V"), host, 6697);
+            if (!Ok(env) || !address)
+                return closeObj(plain);
+            env->CallVoidMethod(plain, env->GetMethodID(plainClass, "connect", "(Ljava/net/SocketAddress;I)V"), address, 15000);
             if (!Ok(env))
-                return fail();
-            jclass socketClass = env->FindClass("javax/net/ssl/SSLSocket");
+                return closeObj(plain);
+            jobject context = env->CallStaticObjectMethod(contextClass, env->GetStaticMethodID(contextClass, "getDefault", "()Ljavax/net/ssl/SSLContext;"));
+            if (!Ok(env) || !context)
+                return closeObj(plain);
+            jobject factory = env->CallObjectMethod(context, env->GetMethodID(contextClass, "getSocketFactory", "()Ljavax/net/ssl/SSLSocketFactory;"));
+            if (!Ok(env) || !factory)
+                return closeObj(plain);
+            // Wrap the connected TCP socket with explicit host/port so Conscrypt sets SNI and verifies the certificate name.
+            jobject socket = env->CallObjectMethod(factory, env->GetMethodID(factoryClass, "createSocket", "(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;"), plain, host, 6697, JNI_TRUE);
+            if (!Ok(env) || !socket)
+                return closeObj(plain);
             jobject params = env->CallObjectMethod(socket, env->GetMethodID(socketClass, "getSSLParameters", "()Ljavax/net/ssl/SSLParameters;"));
             if (!Ok(env) || !params)
-                return fail();
-            env->CallVoidMethod(params, env->GetMethodID(env->FindClass("javax/net/ssl/SSLParameters"), "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), env->NewStringUTF("HTTPS"));
+                return closeObj(socket);
+            env->CallVoidMethod(params, env->GetMethodID(paramsClass, "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), env->NewStringUTF("HTTPS"));
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V"), params);
+            env->CallVoidMethod(socket, env->GetMethodID(plainClass, "setSoTimeout", "(I)V"), 15000);
             env->CallVoidMethod(socket, env->GetMethodID(socketClass, "startHandshake", "()V"));
-            env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "setSoTimeout", "(I)V"), 60000);
+            env->CallVoidMethod(socket, env->GetMethodID(plainClass, "setSoTimeout", "(I)V"), 60000);
             if (!Ok(env))
-                return fail();
+                return closeObj(socket);
             return env->NewGlobalRef(socket);
         }
 
         // Reads until the connection drops. True when it had joined the channel.
-        bool Listen(jobject s, std::string const& channel, int mine) {
-            auto env = Env();
+        bool Listen(JNIEnv* env, jobject s, std::string const& channel, int mine) {
             if (!env)
                 return false;
             std::mt19937 random(std::random_device{}());
@@ -298,9 +336,10 @@ namespace Surgeon::Twitch {
         }
 
         void Run(std::string channel, int mine) {
+            JniAttach jni;
             int wait = 2;
             while (mine == turn) {
-                jobject s = Dial();
+                jobject s = Dial(jni.env);
                 if (s) {
                     bool current;
                     {
@@ -309,13 +348,12 @@ namespace Surgeon::Twitch {
                         if (current)
                             openSocket = s;
                     }
-                    if (current && Listen(s, channel, mine))
+                    if (current && Listen(jni.env, s, channel, mine))
                         wait = 2;
-                    auto env = Env();
                     std::lock_guard guard(lock);
                     if (openSocket == s)
                         openSocket = nullptr;
-                    Close(env, s);
+                    Close(jni.env, s);
                 }
                 if (mine != turn)
                     return;
@@ -330,8 +368,14 @@ namespace Surgeon::Twitch {
             std::lock_guard guard(lock);
             int mine = ++turn;
             if (openSocket) {
-                if (auto env = Env())
-                    env->CallVoidMethod(openSocket, env->GetMethodID(env->GetObjectClass(openSocket), "close", "()V"));
+                JniAttach jni;
+                if (jni.env) {
+                    Frame frame(jni.env);
+                    if (frame.ok) {
+                        jni.env->CallVoidMethod(openSocket, jni.env->GetMethodID(jni.env->GetObjectClass(openSocket), "close", "()V"));
+                        Ok(jni.env);
+                    }
+                }
                 openSocket = nullptr; // the reading thread deletes the global ref
             }
             status = std::move(text);

@@ -1,11 +1,9 @@
 #include "main.hpp"
 
 #include "Account.hpp"
-#include "Api.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Life.hpp"
-#include "Links.hpp"
 #include "Net.hpp"
 #include "Room.hpp"
 #include "Twitch.hpp"
@@ -40,14 +38,11 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
         Surgeon::Twitch::Connect(channel);
     }
     Surgeon::Account::Start();
-    Surgeon::Links::Start();
     Surgeon::Room::Start();
-    Surgeon::Api::Start();
     // The song hook also drains the queue. This keeps it moving in the menu.
     static void (*pump)() = +[]() {
         Surgeon::Chat::Tick();
         Surgeon::Room::Tick();
-        Surgeon::Api::Apply();
         Surgeon::Later([]() { pump(); });
     };
     Surgeon::Later([]() { pump(); });

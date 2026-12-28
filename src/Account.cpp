@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <set>
@@ -23,7 +24,6 @@
 #include "Config.hpp"
 #include "Events.hpp"
 #include "Net.hpp"
-#include "Links.hpp"
 #include "Store.hpp"
 #include "Sub.hpp"
 #include "Supporter.hpp"
@@ -74,7 +74,7 @@ namespace Surgeon::Account {
         std::string access, refresh, userId, login;
         int64_t expires = 0;
         Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{};
-        bool syncWanted = false, syncOff = false, followsKnown = false, away = false;
+        bool syncWanted = false, syncOff = false, followsKnown = false;
         std::string loginState;
         int loginTries = 0;
         Rewards wanted{};
@@ -353,7 +353,7 @@ namespace Surgeon::Account {
 
         void Follows() {
             nextFollows = Clock::now() + seconds(10);
-            auto reply = Twitch("GET", "channels/followers?first=20&broadcaster_id=" + userId);
+            auto reply = Twitch("GET", "channels/followers?first=20&broadcaster_id=" + Net::Escape(userId));
             rapidjson::Document d;
             auto list = List(d, reply.body);
             if (!reply.Good() || !list) {
@@ -374,7 +374,7 @@ namespace Surgeon::Account {
 
         void Sync() {
             syncWanted = false;
-            auto path = "channel_points/custom_rewards?broadcaster_id=" + userId;
+            auto path = "channel_points/custom_rewards?broadcaster_id=" + Net::Escape(userId);
             auto reply = Twitch("GET", path + "&only_manageable_rewards=true");
             problem.clear();
             if (reply.status == 403) {
@@ -401,7 +401,7 @@ namespace Surgeon::Account {
                 if (!want.on) {
                     rewardIds.erase(i);
                     if (wasOn && syncOff)
-                        Twitch("PATCH", path + "&id=" + Word(*have, "id"), "{\"is_enabled\":false}");
+                        Twitch("PATCH", path + "&id=" + Net::Escape(Word(*have, "id")), "{\"is_enabled\":false}");
                     continue;
                 }
                 auto body = Json([&](auto& w) {
@@ -414,7 +414,7 @@ namespace Surgeon::Account {
                 });
                 if (have) {
                     rewardIds[i] = Word(*have, "id");
-                    Twitch("PATCH", path + "&id=" + rewardIds[i], body);
+                    Twitch("PATCH", path + "&id=" + Net::Escape(rewardIds[i]), body);
                     continue;
                 }
                 auto made = Twitch("POST", path, body);
@@ -431,7 +431,7 @@ namespace Surgeon::Account {
 
         bool Settle(std::string const& id, std::string const& reward, std::string const& how) {
             handled[id] = how;
-            return Twitch("PATCH", "channel_points/custom_rewards/redemptions?broadcaster_id=" + userId + "&reward_id=" + reward + "&id=" + id, "{\"status\":\"" + how + "\"}").Good();
+            return Twitch("PATCH", "channel_points/custom_rewards/redemptions?broadcaster_id=" + Net::Escape(userId) + "&reward_id=" + Net::Escape(reward) + "&id=" + Net::Escape(id), "{\"status\":\"" + how + "\"}").Good();
         }
 
         void Points() {
@@ -439,7 +439,7 @@ namespace Surgeon::Account {
             if (handled.size() > 2000)
                 std::erase_if(handled, [](auto& one) { return !one.second.empty(); });
             for (auto [which, reward] : std::map(rewardIds)) {
-                auto reply = Twitch("GET", "channel_points/custom_rewards/redemptions?status=UNFULFILLED&sort=OLDEST&first=50&broadcaster_id=" + userId + "&reward_id=" + reward);
+                auto reply = Twitch("GET", "channel_points/custom_rewards/redemptions?status=UNFULFILLED&sort=OLDEST&first=50&broadcaster_id=" + Net::Escape(userId) + "&reward_id=" + Net::Escape(reward));
                 rapidjson::Document d;
                 auto list = List(d, reply.body);
                 if (!reply.Good() || !list) {
@@ -515,15 +515,13 @@ namespace Surgeon::Account {
                 WhoAmI();
                 return;
             }
-            if (away)
-                return;
             if (now >= nextPass)
                 CheckPass();
             if (syncWanted && now >= syncAt)
                 Sync();
-            if (config.followEffects && now >= nextFollows && !Sub::Live())
+            if (config.followEffects && now >= nextFollows && !Sub::LiveFollows())
                 Follows();
-            if (now >= nextPoints && !rewardIds.empty() && !Sub::Live())
+            if (now >= nextPoints && !rewardIds.empty() && !Sub::LiveRedemptions())
                 Points();
         }
 
@@ -570,7 +568,7 @@ namespace Surgeon::Account {
         Do([]() {
             loginState.clear();
             for (auto& [which, id] : rewardIds) // nobody would answer them any more
-                Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + userId + "&id=" + id, "{\"is_enabled\":false}");
+                Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + Net::Escape(userId) + "&id=" + Net::Escape(id), "{\"is_enabled\":false}");
             // The backend has no revoke route. Clearing locally is all this client can do.
             Sub::Stop();
             Clear();
@@ -594,20 +592,23 @@ namespace Surgeon::Account {
         return signedLogin;
     }
 
-    void PauseRewards() {
-        Do([]() {
-            away = true;
+    void DisableRewardsOnQuit() {
+        if (!SignedIn())
+            return;
+        auto doneLock = std::make_shared<std::mutex>();
+        auto doneCv = std::make_shared<std::condition_variable>();
+        auto finished = std::make_shared<bool>(false);
+        Do([doneLock, doneCv, finished]() {
             for (auto& [which, id] : rewardIds)
-                Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + userId + "&id=" + id, "{\"is_enabled\":false}");
+                Twitch("PATCH", "channel_points/custom_rewards?broadcaster_id=" + Net::Escape(userId) + "&id=" + Net::Escape(id), "{\"is_enabled\":false}");
+            {
+                std::lock_guard guard(*doneLock);
+                *finished = true;
+            }
+            doneCv->notify_all();
         });
-    }
-
-    void ResumeRewards() {
-        Do([]() {
-            away = false;
-            syncWanted = true;
-            syncAt = Clock::now();
-        });
+        std::unique_lock guard(*doneLock);
+        doneCv->wait_for(guard, seconds(5), [&]() { return *finished; });
     }
 
     std::string Access() {
@@ -625,7 +626,7 @@ namespace Surgeon::Account {
             if (id.empty() || handled.count(id))
                 return;
             for (auto [which, reward] : std::map(rewardIds)) {
-                auto reply = Twitch("GET", "channel_points/custom_rewards/redemptions?status=UNFULFILLED&sort=OLDEST&first=50&broadcaster_id=" + userId + "&reward_id=" + reward);
+                auto reply = Twitch("GET", "channel_points/custom_rewards/redemptions?status=UNFULFILLED&sort=OLDEST&first=50&broadcaster_id=" + Net::Escape(userId) + "&reward_id=" + Net::Escape(reward));
                 rapidjson::Document d;
                 auto list = List(d, reply.body);
                 if (!reply.Good() || !list)
@@ -652,8 +653,6 @@ namespace Surgeon::Account {
     }
 
     bool Supporter() {
-        if (Links::PatreonSupporter())
-            return true;
         std::lock_guard guard(lock);
         return supporterUntil > Seconds();
     }
@@ -669,17 +668,22 @@ namespace Surgeon::Account {
             return answer(false);
         Do([id, answer]() {
             auto it = viewers.find(id);
-            if (it == viewers.end() || it->second.second < Clock::now()) {
-                auto reply = Ask("/entitlements/viewer/" + id);
+            bool good = false;
+            if (it != viewers.end() && it->second.second >= Clock::now()) {
+                good = it->second.first;
+            } else {
+                auto reply = Ask("/entitlements/viewer/" + Net::Escape(id));
                 rapidjson::Document d;
                 d.Parse(reply.body.c_str());
-                auto source = d.HasParseError() ? "" : Word(d, "source");
-                bool good = reply.Good() && !d.HasParseError() && Flag(d, "isSupporter") && Number(d, "tier") >= 1 && (source == "patreon" || source == "both");
-                if (viewers.size() > 500)
-                    viewers.clear();
-                it = viewers.insert_or_assign(id, std::pair(good, Clock::now() + seconds(good ? 600 : 120))).first;
+                if (reply.Good() && !d.HasParseError() && d.IsObject()) {
+                    auto source = Word(d, "source");
+                    good = Flag(d, "isSupporter") && Number(d, "tier") >= 1 && (source == "patreon" || source == "both");
+                    if (viewers.size() > 500)
+                        viewers.clear();
+                    viewers.insert_or_assign(id, std::pair(good, Clock::now() + seconds(good ? 600 : 120)));
+                }
             }
-            Later([answer, good = it->second.first]() { answer(good); });
+            Later([answer, good]() { answer(good); });
         });
     }
 

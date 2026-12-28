@@ -1,4 +1,4 @@
-// Android Keystore AES-GCM, as proposed for the Quest port. No plaintext fallback.
+// Android Keystore AES-256-GCM with Keystore-generated IVs. No plaintext fallback.
 
 #include "Store.hpp"
 
@@ -46,19 +46,34 @@ namespace Surgeon::Store {
             return vm;
         }
 
-        JNIEnv* Env() {
-            auto vm = Vm();
-            if (!vm)
-                return nullptr;
+        struct JniAttach {
+            JavaVM* vm = nullptr;
             JNIEnv* env = nullptr;
-            if (vm->GetEnv((void**) &env, JNI_VERSION_1_6) == JNI_OK)
-                return env;
-            return vm->AttachCurrentThread(&env, nullptr) == JNI_OK ? env : nullptr;
-        }
+            bool attached = false;
+
+            JniAttach() : vm(Vm()) {
+                if (!vm)
+                    return;
+                jint state = vm->GetEnv((void**) &env, JNI_VERSION_1_6);
+                if (state == JNI_OK)
+                    return;
+                if (state == JNI_EDETACHED && vm->AttachCurrentThread(&env, nullptr) == JNI_OK) {
+                    attached = true;
+                    return;
+                }
+                env = nullptr;
+            }
+            ~JniAttach() {
+                if (attached && vm)
+                    vm->DetachCurrentThread();
+            }
+            JniAttach(JniAttach const&) = delete;
+            JniAttach& operator=(JniAttach const&) = delete;
+        };
 
         bool Ok(JNIEnv* env) {
-            if (!env->ExceptionCheck())
-                return true;
+            if (!env || !env->ExceptionCheck())
+                return env != nullptr;
             env->ExceptionClear();
             return false;
         }
@@ -75,58 +90,107 @@ namespace Surgeon::Store {
 
         jobject Key(JNIEnv* env, bool create) {
             jclass storeClass = env->FindClass("java/security/KeyStore");
+            if (!Ok(env) || !storeClass)
+                return nullptr;
             jmethodID getInstance = env->GetStaticMethodID(storeClass, "getInstance", "(Ljava/lang/String;)Ljava/security/KeyStore;");
+            if (!Ok(env) || !getInstance)
+                return nullptr;
             jobject store = env->CallStaticObjectMethod(storeClass, getInstance, env->NewStringUTF("AndroidKeyStore"));
             if (!Ok(env) || !store)
                 return nullptr;
-            env->CallVoidMethod(store, env->GetMethodID(storeClass, "load", "(Ljava/security/KeyStore$LoadStoreParameter;)V"), nullptr);
+            jmethodID loadId = env->GetMethodID(storeClass, "load", "(Ljava/security/KeyStore$LoadStoreParameter;)V");
+            if (!Ok(env) || !loadId)
+                return nullptr;
+            env->CallVoidMethod(store, loadId, nullptr);
             if (!Ok(env))
                 return nullptr;
             jstring alias = env->NewStringUTF(Alias);
-            jboolean have = env->CallBooleanMethod(store, env->GetMethodID(storeClass, "containsAlias", "(Ljava/lang/String;)Z"), alias);
+            jmethodID containsId = env->GetMethodID(storeClass, "containsAlias", "(Ljava/lang/String;)Z");
+            if (!Ok(env) || !containsId || !alias)
+                return nullptr;
+            jboolean have = env->CallBooleanMethod(store, containsId, alias);
             if (!Ok(env))
                 return nullptr;
             if (!have) {
                 if (!create)
                     return nullptr;
                 jclass genClass = env->FindClass("javax/crypto/KeyGenerator");
-                jobject gen = env->CallStaticObjectMethod(genClass, env->GetStaticMethodID(genClass, "getInstance", "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;"), env->NewStringUTF("AES"), env->NewStringUTF("AndroidKeyStore"));
+                if (!Ok(env) || !genClass)
+                    return nullptr;
+                jmethodID genGet = env->GetStaticMethodID(genClass, "getInstance", "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;");
+                if (!Ok(env) || !genGet)
+                    return nullptr;
+                jobject gen = env->CallStaticObjectMethod(genClass, genGet, env->NewStringUTF("AES"), env->NewStringUTF("AndroidKeyStore"));
                 if (!Ok(env) || !gen)
                     return nullptr;
                 jclass specClass = env->FindClass("android/security/keystore/KeyGenParameterSpec$Builder");
-                jobject builder = env->NewObject(specClass, env->GetMethodID(specClass, "<init>", "(Ljava/lang/String;I)V"), alias, 3); // encrypt | decrypt
                 jclass stringClass = env->FindClass("java/lang/String");
+                if (!Ok(env) || !specClass || !stringClass)
+                    return nullptr;
+                jobject builder = env->NewObject(specClass, env->GetMethodID(specClass, "<init>", "(Ljava/lang/String;I)V"), alias, 3); // PURPOSE_ENCRYPT | PURPOSE_DECRYPT
+                if (!Ok(env) || !builder)
+                    return nullptr;
                 jobjectArray modes = env->NewObjectArray(1, stringClass, env->NewStringUTF("GCM"));
                 jobjectArray pads = env->NewObjectArray(1, stringClass, env->NewStringUTF("NoPadding"));
+                if (!Ok(env) || !modes || !pads)
+                    return nullptr;
                 builder = env->CallObjectMethod(builder, env->GetMethodID(specClass, "setBlockModes", "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"), modes);
+                if (!Ok(env) || !builder)
+                    return nullptr;
                 builder = env->CallObjectMethod(builder, env->GetMethodID(specClass, "setEncryptionPaddings", "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"), pads);
+                if (!Ok(env) || !builder)
+                    return nullptr;
                 builder = env->CallObjectMethod(builder, env->GetMethodID(specClass, "setKeySize", "(I)Landroid/security/keystore/KeyGenParameterSpec$Builder;"), 256);
+                if (!Ok(env) || !builder)
+                    return nullptr;
                 jobject spec = env->CallObjectMethod(builder, env->GetMethodID(specClass, "build", "()Landroid/security/keystore/KeyGenParameterSpec;"));
+                if (!Ok(env) || !spec)
+                    return nullptr;
                 env->CallVoidMethod(gen, env->GetMethodID(genClass, "init", "(Ljava/security/spec/AlgorithmParameterSpec;)V"), spec);
+                if (!Ok(env))
+                    return nullptr;
                 env->CallObjectMethod(gen, env->GetMethodID(genClass, "generateKey", "()Ljavax/crypto/SecretKey;"));
                 if (!Ok(env))
                     return nullptr;
             }
-            jobject key = env->CallObjectMethod(store, env->GetMethodID(storeClass, "getKey", "(Ljava/lang/String;[C)Ljava/security/Key;"), alias, nullptr);
+            jmethodID getKeyId = env->GetMethodID(storeClass, "getKey", "(Ljava/lang/String;[C)Ljava/security/Key;");
+            if (!Ok(env) || !getKeyId)
+                return nullptr;
+            jobject key = env->CallObjectMethod(store, getKeyId, alias, nullptr);
             return Ok(env) ? key : nullptr;
         }
 
-        bool Crypt(JNIEnv* env, bool encrypt, std::string const& iv, std::string const& input, std::string& output) {
-            jobject key = Key(env, encrypt);
+        // Encrypts input using a Keystore-generated random IV (written to ivOut).
+        bool Encrypt(JNIEnv* env, std::string const& input, std::string& ivOut, std::string& output) {
+            jobject key = Key(env, true);
             if (!key)
                 return false;
             jclass cipherClass = env->FindClass("javax/crypto/Cipher");
+            if (!Ok(env) || !cipherClass)
+                return false;
             jobject cipher = env->CallStaticObjectMethod(cipherClass, env->GetStaticMethodID(cipherClass, "getInstance", "(Ljava/lang/String;)Ljavax/crypto/Cipher;"), env->NewStringUTF("AES/GCM/NoPadding"));
             if (!Ok(env) || !cipher)
                 return false;
-            jclass gcmClass = env->FindClass("javax/crypto/spec/GCMParameterSpec");
-            jbyteArray ivBytes = env->NewByteArray(IvSize);
-            env->SetByteArrayRegion(ivBytes, 0, IvSize, (jbyte const*) iv.data());
-            jobject gcm = env->NewObject(gcmClass, env->GetMethodID(gcmClass, "<init>", "(I[B)V"), TagBits, ivBytes);
-            env->CallVoidMethod(cipher, env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"), encrypt ? 1 : 2, key, gcm);
+            // Let Android Keystore generate the 12-byte GCM IV (randomized encryption is required by default).
+            jmethodID initId = env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;)V");
+            if (!Ok(env) || !initId)
+                return false;
+            env->CallVoidMethod(cipher, initId, 1 /* Cipher.ENCRYPT_MODE */, key);
+            if (!Ok(env))
+                return false;
+            jmethodID getIvId = env->GetMethodID(cipherClass, "getIV", "()[B");
+            if (!Ok(env) || !getIvId)
+                return false;
+            auto ivBytes = (jbyteArray) env->CallObjectMethod(cipher, getIvId);
+            if (!Ok(env) || !ivBytes || env->GetArrayLength(ivBytes) != IvSize)
+                return false;
+            ivOut.assign(IvSize, '\0');
+            env->GetByteArrayRegion(ivBytes, 0, IvSize, (jbyte*) ivOut.data());
             if (!Ok(env))
                 return false;
             jbyteArray inBytes = env->NewByteArray((jsize) input.size());
+            if (!Ok(env) || !inBytes)
+                return false;
             if (!input.empty())
                 env->SetByteArrayRegion(inBytes, 0, (jsize) input.size(), (jbyte const*) input.data());
             auto outBytes = (jbyteArray) env->CallObjectMethod(cipher, env->GetMethodID(cipherClass, "doFinal", "([B)[B"), inBytes);
@@ -138,26 +202,64 @@ namespace Surgeon::Store {
             return Ok(env);
         }
 
-        std::string FreshIv(JNIEnv* env) {
-            jclass randomClass = env->FindClass("java/security/SecureRandom");
-            jobject random = env->NewObject(randomClass, env->GetMethodID(randomClass, "<init>", "()V"));
-            jbyteArray bytes = env->NewByteArray(IvSize);
-            env->CallVoidMethod(random, env->GetMethodID(randomClass, "nextBytes", "([B)V"), bytes);
+        bool Decrypt(JNIEnv* env, std::string const& iv, std::string const& input, std::string& output) {
+            if (iv.size() != IvSize)
+                return false;
+            jobject key = Key(env, false);
+            if (!key)
+                return false;
+            jclass cipherClass = env->FindClass("javax/crypto/Cipher");
+            jclass gcmClass = env->FindClass("javax/crypto/spec/GCMParameterSpec");
+            if (!Ok(env) || !cipherClass || !gcmClass)
+                return false;
+            jobject cipher = env->CallStaticObjectMethod(cipherClass, env->GetStaticMethodID(cipherClass, "getInstance", "(Ljava/lang/String;)Ljavax/crypto/Cipher;"), env->NewStringUTF("AES/GCM/NoPadding"));
+            if (!Ok(env) || !cipher)
+                return false;
+            jbyteArray ivBytes = env->NewByteArray(IvSize);
+            if (!Ok(env) || !ivBytes)
+                return false;
+            env->SetByteArrayRegion(ivBytes, 0, IvSize, (jbyte const*) iv.data());
+            jobject gcm = env->NewObject(gcmClass, env->GetMethodID(gcmClass, "<init>", "(I[B)V"), TagBits, ivBytes);
+            if (!Ok(env) || !gcm)
+                return false;
+            env->CallVoidMethod(cipher, env->GetMethodID(cipherClass, "init", "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V"), 2 /* Cipher.DECRYPT_MODE */, key, gcm);
             if (!Ok(env))
-                return "";
-            std::string iv(IvSize, '\0');
-            env->GetByteArrayRegion(bytes, 0, IvSize, (jbyte*) iv.data());
-            return iv;
+                return false;
+            jbyteArray inBytes = env->NewByteArray((jsize) input.size());
+            if (!Ok(env) || !inBytes)
+                return false;
+            if (!input.empty())
+                env->SetByteArrayRegion(inBytes, 0, (jsize) input.size(), (jbyte const*) input.data());
+            auto outBytes = (jbyteArray) env->CallObjectMethod(cipher, env->GetMethodID(cipherClass, "doFinal", "([B)[B"), inBytes);
+            if (!Ok(env) || !outBytes)
+                return false;
+            jsize size = env->GetArrayLength(outBytes);
+            output.assign((size_t) size, '\0');
+            env->GetByteArrayRegion(outBytes, 0, size, (jbyte*) output.data());
+            return Ok(env);
         }
 
         bool Write(char const* path, std::string const& blob) {
             int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
             if (fd < 0)
                 return false;
-            fchmod(fd, 0600);
-            ssize_t wrote = write(fd, blob.data(), blob.size());
+            if (fchmod(fd, 0600) != 0) {
+                close(fd);
+                unlink(path);
+                return false;
+            }
+            size_t total = 0;
+            while (total < blob.size()) {
+                ssize_t wrote = write(fd, blob.data() + total, blob.size() - total);
+                if (wrote <= 0) {
+                    close(fd);
+                    unlink(path);
+                    return false;
+                }
+                total += (size_t) wrote;
+            }
             close(fd);
-            return wrote == (ssize_t) blob.size();
+            return true;
         }
 
         std::string Named(std::string const& name) {
@@ -183,12 +285,12 @@ namespace Surgeon::Store {
     }
 
     std::string Load() {
-        auto env = Env();
-        if (!env) {
+        JniAttach jni;
+        if (!jni.env) {
             logger.error("No Android runtime for the login key");
             return "";
         }
-        Frame frame(env);
+        Frame frame(jni.env);
         if (!frame.ok)
             return "";
         std::string blob = ReadFile(File);
@@ -202,7 +304,7 @@ namespace Surgeon::Store {
             return "";
         }
         std::string iv = blob.substr(1, IvSize), packed = blob.substr(1 + IvSize), plain;
-        if (!Crypt(env, false, iv, packed, plain)) {
+        if (!Decrypt(jni.env, iv, packed, plain)) {
             Wipe(plain);
             unlink(File);
             unlink(Plain);
@@ -214,16 +316,19 @@ namespace Surgeon::Store {
     }
 
     bool Save(std::string const& text) {
-        auto env = Env();
-        if (!env || text.empty())
+        if (text.empty())
             return false;
-        Frame frame(env);
+        JniAttach jni;
+        if (!jni.env)
+            return false;
+        Frame frame(jni.env);
         if (!frame.ok)
             return false;
-        std::string iv = FreshIv(env), packed;
-        if (iv.size() != IvSize || !Crypt(env, true, iv, text, packed) || packed.size() < 16)
+        std::string iv, packed;
+        if (!Encrypt(jni.env, text, iv, packed) || iv.size() != IvSize || packed.size() < 16)
             return false;
         std::string blob;
+        blob.reserve(1 + iv.size() + packed.size());
         blob.push_back((char) Version);
         blob += iv;
         blob += packed;
@@ -240,10 +345,12 @@ namespace Surgeon::Store {
 
     std::string LoadNamed(std::string const& name) {
         auto path = Named(name);
-        auto env = Env();
-        if (path.empty() || !env)
+        if (path.empty())
             return "";
-        Frame frame(env);
+        JniAttach jni;
+        if (!jni.env)
+            return "";
+        Frame frame(jni.env);
         if (!frame.ok)
             return "";
         std::string blob = ReadFile(path.c_str());
@@ -253,7 +360,7 @@ namespace Surgeon::Store {
             return "";
         }
         std::string iv = blob.substr(1, IvSize), packed = blob.substr(1 + IvSize), plain;
-        if (!Crypt(env, false, iv, packed, plain)) {
+        if (!Decrypt(jni.env, iv, packed, plain)) {
             Wipe(plain);
             unlink(path.c_str());
             return "";
@@ -263,16 +370,19 @@ namespace Surgeon::Store {
 
     bool SaveNamed(std::string const& name, std::string const& text) {
         auto path = Named(name);
-        auto env = Env();
-        if (path.empty() || !env || text.empty())
+        if (path.empty() || text.empty())
             return false;
-        Frame frame(env);
+        JniAttach jni;
+        if (!jni.env)
+            return false;
+        Frame frame(jni.env);
         if (!frame.ok)
             return false;
-        std::string iv = FreshIv(env), packed;
-        if (iv.size() != IvSize || !Crypt(env, true, iv, text, packed) || packed.size() < 16)
+        std::string iv, packed;
+        if (!Encrypt(jni.env, text, iv, packed) || iv.size() != IvSize || packed.size() < 16)
             return false;
         std::string blob;
+        blob.reserve(1 + iv.size() + packed.size());
         blob.push_back((char) Version);
         blob += iv;
         blob += packed;

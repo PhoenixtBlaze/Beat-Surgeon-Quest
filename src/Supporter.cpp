@@ -50,11 +50,8 @@ namespace Surgeon::Supporter {
         auto& sub = pass["sub"];
         if ((sub.IsString() ? std::string(sub.GetString()) : sub.IsInt64() ? std::to_string(sub.GetInt64()) : "") != userId)
             return {};
-        if (pass.HasMember("provider") && pass["provider"].IsString()) {
-            std::string provider = pass["provider"].GetString();
-            if (provider != "twitch" && provider != "Twitch" && provider != "patreon" && provider != "Patreon")
-                return {};
-        }
+        if (!pass.HasMember("provider") || !pass["provider"].IsString() || std::string(pass["provider"].GetString()) != "twitch")
+            return {};
         int tier = pass["tier"].GetInt();
         return tier < 0 || tier > 3 ? Pass{} : Pass{tier, pass["exp"].GetInt64()};
     }

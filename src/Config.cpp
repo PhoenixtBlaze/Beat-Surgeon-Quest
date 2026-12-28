@@ -62,7 +62,6 @@ namespace Surgeon {
         number("textSeconds", textSeconds, 2, 15);
         number("ghostLead", ghostLead, 0, 100);
         number("disappearLead", disappearLead, 0, 100);
-        number("integrationPort", integrationPort, 1024, 65535);
         flag("connect", connect);
         flag("showName", showName);
         flag("speedExclusive", speedExclusive);
@@ -79,7 +78,6 @@ namespace Surgeon {
         flag("raidEffects", raidEffects);
         flag("replies", replies);
         flag("multiplayerEffects", multiplayerEffects);
-        flag("integrationApi", integrationApi);
         flag("outline", outline);
         for (int i = 0; i < CommandCount; i++) {
             std::string key = Commands[i].key;
@@ -122,7 +120,6 @@ namespace Surgeon {
         flag("raidEffects", raidEffects);
         flag("replies", replies);
         flag("multiplayerEffects", multiplayerEffects);
-        flag("integrationApi", integrationApi);
         flag("outline", outline);
         auto number = [&](char const* key, int value) { w.Key(key); w.Int(value); };
         number("effectSeconds", effectSeconds);
@@ -132,7 +129,6 @@ namespace Surgeon {
         number("textSeconds", textSeconds);
         number("ghostLead", ghostLead);
         number("disappearLead", disappearLead);
-        number("integrationPort", integrationPort);
         for (int i = 0; i < CommandCount; i++) {
             flag(Commands[i].key, on[i]);
             w.Key((std::string(Commands[i].key) + "Cooldown").c_str());

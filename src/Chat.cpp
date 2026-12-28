@@ -231,16 +231,26 @@ namespace Surgeon::Chat {
 
     }
 
-        std::string Redeem(Command which, std::string const& user) {
+    std::string Redeem(Command which, std::string const& user) {
         std::string name = Commands[which].key;
         if (Room::Synced()) {
+            if (!Effects::InMap())
+                return "not in a map";
+            if (Ranked::Blocks())
+                return "ranked map";
             if (!Room::Host()) {
+                if (!Room::CommandOn(name, config.on[which]))
+                    return "that command is off on the host";
+                if (Effects::Busy(which))
+                    return "already running";
                 if (!Room::Forward("!" + name, user))
                     return "could not send it to the host";
                 return "";
             }
-            Room::Admit(name, user);
-            return "";
+            auto why = Room::Admit(name, user, true, false);
+            if (!why.empty())
+                logger.info("{} redeemed {}: {}", user, name, why);
+            return why;
         }
         auto why = Run(which, user, name, name, {name}, true);
         if (!why.empty())
@@ -305,14 +315,45 @@ namespace Surgeon::Chat {
         if (!trusted && !config.everyone && !(config.vips && m.vip) && !(config.subs && m.sub))
             return refuse("not allowed to use commands");
         if (Room::Synced() && Room::RoomCommand(name)) {
+            if (auto why = Blocked(); !why.empty())
+                return refuse(why);
             if (!Room::Host()) {
+                if (command && !Room::CommandOn(Commands[*command].key, config.on[*command]))
+                    return refuse("that command is off");
                 if (command && Effects::Busy(*command))
                     return refuse("already running");
+                if (extra) {
+                    auto forwardExtra = [msg = m.text, user = m.user, name](bool allowed) {
+                        if (!allowed)
+                            logger.info("{} asked for {}: needs a Beat Surgeon supporter", user, name);
+                        else if (!Room::Forward(msg, user))
+                            logger.info("{} asked for {}: could not send it to the host", user, name);
+                    };
+                    if (Account::Supporter())
+                        forwardExtra(true);
+                    else
+                        Account::AskSupporter(m.id, forwardExtra);
+                    return;
+                }
                 if (!Room::Forward(m.text, m.user))
                     refuse("could not send it to the host");
                 return;
             }
-            Room::Admit(text, m.user);
+            if (extra) {
+                auto admitExtra = [text, user = m.user, name](bool allowed) {
+                    if (!allowed)
+                        logger.info("{} asked for {}: needs a Beat Surgeon supporter", user, name);
+                    else if (auto why = Room::Admit(text, user, false, false); !why.empty())
+                        logger.info("{} asked for {}: {}", user, name, why);
+                };
+                if (Account::Supporter())
+                    admitExtra(true);
+                else
+                    Account::AskSupporter(m.id, admitExtra);
+                return;
+            }
+            if (auto why = Room::Admit(text, m.user, false, false); !why.empty())
+                refuse(why);
             return;
         }
         if (extra)
@@ -341,23 +382,4 @@ namespace Surgeon::Chat {
             logger.info("{} synced {}: {}", copy.user, name, why);
     }
 
-    std::string Invoke(Twitch::Message const& m, bool respectChatPermissions) {
-        auto copy = m;
-        if (!respectChatPermissions)
-            copy.mod = copy.broadcaster = true;
-        auto start = copy.text.find_first_not_of(" \t");
-        if (start == std::string::npos)
-            return "that command is missing";
-        if (copy.text[start] != '!')
-            copy.text.insert(start, "!");
-        auto text = copy.text.substr(copy.text.find('!') + 1);
-        auto words = Words(text);
-        if (words.empty())
-            return "that command is missing";
-        auto name = Lower(words[0]);
-        auto command = Which(name);
-        if (!command)
-            return IsExtra(name) ? (Extra(copy, name, Trim(text.substr(words[0].size()))), "") : "unknown command";
-        return Run(*command, copy.user, name, text, words);
-    }
 }

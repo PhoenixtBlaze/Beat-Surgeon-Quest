@@ -35,8 +35,6 @@ namespace Surgeon {
         bool bitEffects = false, subEffects = false, followEffects = false, raidEffects = false;
         bool replies = true; // write in chat, when signed in
         bool multiplayerEffects = true;
-        bool integrationApi = false; // off until the player turns it on
-        int integrationPort = 47832;
         std::string bombFont = "Default";
         std::string explosionStyle = "Sparks";
         std::string raidCutStyle = "Default";

@@ -5,7 +5,7 @@
 // Multiplayer+ sync, using the same room messages as Beat Surgeon on PC.
 namespace Surgeon::Room {
     void Start();
-    // Main thread. Reads the Multiplayer+ room and applies synced effects.
+    // Main thread. Reads the Multiplayer+ room, drains the host queue, and applies synced effects.
     void Tick();
     // True while this player is in a Multiplayer+ room and the room socket is open.
     bool Synced();
@@ -18,6 +18,10 @@ namespace Surgeon::Room {
     int Cooldown(std::string const& command);
     bool CommandOn(std::string const& command, bool otherwise);
     bool RoomCommand(std::string const& command);
-    void Admit(std::string const& command, std::string const& user);
+    // Admits a command on the host. Empty string when admitted/queued, otherwise why it was rejected.
+    std::string Admit(std::string const& command, std::string const& user, bool fromPoints = false, bool fromRemote = false);
+    // Releases a duration slot when an effect finishes or the map ends.
+    void NotifyEffectEnded(std::string const& key);
+    void ResetActive();
     std::string Status();
 }

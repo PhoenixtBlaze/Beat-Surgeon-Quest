@@ -20,7 +20,8 @@ extern "C" CURLcode __wrap_curl_easy_perform(CURL* curl) {
 // Android wants this much alignment from a static program
 alignas(64) thread_local volatile char room[64];
 
-int main() {
+int main(int argc, char** argv) {
+    bool tlsOnly = argc > 1 && std::string(argv[1]) == "--tls";
     room[0] = 1;
     auto about = curl_version_info(CURLVERSION_NOW);
     printf("%s, %s\n", about->version, about->ssl_version ? about->ssl_version : "no TLS");
@@ -30,19 +31,21 @@ int main() {
         printf("%s %s %s: %d, expected %d\n", reply.status == want ? "ok " : "BAD", method, url, reply.status, want);
         bad += reply.status != want;
     };
-    check("GET", "https://phoenixblaze0.duckdns.org/token?state=0123456789abcdef0123456789abcdef", 404);
-    check("GET", "https://api.twitch.tv/helix/users", 401);
-    check("PATCH", "https://api.twitch.tv/helix/channel_points/custom_rewards?broadcaster_id=1&id=1", 401, "{\"is_enabled\":false}");
-    // the ranked checks, with a map every site knows or answers "unknown" to
-    auto json = [&](char const* url) {
-        auto reply = Surgeon::Net::Send("GET", url, {});
-        bool ok = reply.status == 404 || (reply.Good() && !reply.body.empty() && reply.body[0] == '{');
-        printf("%s GET %s: %d %.60s\n", ok ? "ok " : "BAD", url, reply.status, reply.body.c_str());
-        bad += !ok;
-    };
-    json("https://api.beatleader.com/leaderboards/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
-    json("https://scoresaber.com/api/leaderboard/by-hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be/info?difficulty=9&gameMode=SoloStandard");
-    json("https://api.accsaberreloaded.com/v1/maps/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
+    if (!tlsOnly) {
+        check("GET", "https://phoenixblaze0.duckdns.org/token?state=0123456789abcdef0123456789abcdef", 404);
+        check("GET", "https://api.twitch.tv/helix/users", 401);
+        check("PATCH", "https://api.twitch.tv/helix/channel_points/custom_rewards?broadcaster_id=1&id=1", 401, "{\"is_enabled\":false}");
+        // the ranked checks, with a map every site knows or answers "unknown" to
+        auto json = [&](char const* url) {
+            auto reply = Surgeon::Net::Send("GET", url, {});
+            bool ok = reply.status == 404 || (reply.Good() && !reply.body.empty() && reply.body[0] == '{');
+            printf("%s GET %s: %d %.60s\n", ok ? "ok " : "BAD", url, reply.status, reply.body.c_str());
+            bad += !ok;
+        };
+        json("https://api.beatleader.com/leaderboards/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
+        json("https://scoresaber.com/api/leaderboard/by-hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be/info?difficulty=9&gameMode=SoloStandard");
+        json("https://api.accsaberreloaded.com/v1/maps/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
+    }
     check("GET", "https://wrong.host.badssl.com/", 0); // a server that isn't who it says it is
     check("GET", "https://self-signed.badssl.com/", 0);
     return bad;
