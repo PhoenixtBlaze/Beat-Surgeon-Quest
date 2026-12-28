@@ -22,12 +22,14 @@
 #include "GlobalNamespace/MaterialPropertyBlockController.hpp"
 #include "GlobalNamespace/MultiplayerController.hpp"
 #include "GlobalNamespace/NoteData.hpp"
+#include "GlobalNamespace/NoteCutParticlesEffect.hpp"
 #include "GlobalNamespace/TubeBloomPrePassLight.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
 #include "TMPro/TextMeshPro.hpp"
 #include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Color32.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Material.hpp"
 #include "UnityEngine/MaterialPropertyBlock.hpp"
@@ -84,6 +86,21 @@ namespace Surgeon::Effects {
 
         struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age = 0; };
         std::list<Text> texts;
+
+        struct Look { uint8_t r, g, b; int sparkles, pieces; };
+        constexpr Look Looks[] = {
+            {200, 200, 210, 150, 60},  // 1 bit
+            {170, 80, 255, 250, 100},  // 100
+            {0, 235, 190, 350, 150},   // 1000
+            {50, 130, 255, 450, 200},  // 5000
+            {255, 60, 60, 600, 250},   // 10000
+            {190, 110, 255, 300, 120}, // sub
+            {255, 180, 40, 400, 200},  // raid
+        };
+        std::deque<int> sparkles; // looks for the next notes that are cut
+        SafePtrUnity<NoteCutParticlesEffect> sparkler;
+        std::deque<std::string> banners;
+        float bannerWait = 0;
 
         SafePtrUnity<AudioTimeSyncController> song;
         bool multiplayer = false;
@@ -259,6 +276,32 @@ namespace Surgeon::Effects {
             }
         }
 
+        void ShowBanner(float passed) {
+            bannerWait = std::max(0.0f, bannerWait - passed);
+            if (banners.empty() || bannerWait > 0)
+                return;
+            auto camera = Camera::get_main();
+            Vector3 at = camera ? camera->get_transform()->get_position() : Vector3(0, 1.7f, 0);
+            Say(banners.front(), Vector3(at.x, at.y + 0.6f, at.z + 5));
+            banners.pop_front();
+            bannerWait = 2.5f;
+        }
+
+        void Spray(Vector3 where) {
+            if (sparkles.empty())
+                return;
+            auto look = Looks[sparkles.front()];
+            sparkles.pop_front();
+            if (!sparkler)
+                for (auto effect : Resources::FindObjectsOfTypeAll<NoteCutParticlesEffect*>())
+                    if (effect && effect->get_isActiveAndEnabled()) {
+                        sparkler = effect;
+                        break;
+                    }
+            if (sparkler)
+                sparkler->SpawnParticles(where, Vector3(1, 0, 0), Vector3(0, 1, 0), 10, Vector3(0, 0, 0), Color32(0, look.r, look.g, look.b, 255), look.sparkles, look.pieces, 1.5f);
+        }
+
         void NormalSpeed(AudioTimeSyncController* audio) {
             if (!scaled)
                 return;
@@ -273,6 +316,10 @@ namespace Surgeon::Effects {
             bombs.clear();
             lights.clear();
             texts.clear();
+            sparkles.clear();
+            banners.clear();
+            bannerWait = 0;
+            sparkler = nullptr;
             bombNote = nullptr;
             rainbowLeft = colorLeft = disappearLeft = ghostLeft = speedLeft = 0;
             bombAge = bombWait = clock = 0;
@@ -297,6 +344,9 @@ namespace Surgeon::Effects {
                 case 6: Speed(Command::Faster, 7); break;
                 case 7: Speed(Command::SuperFast, 7); break;
                 case 8: Speed(Command::Slower, 7); break;
+                case 9: Sparkle(1, 12); break;
+                case 10: Banner("Beat Surgeon\nSubscribed at Tier 1!"); Sparkle(5, 10); break;
+                case 11: Banner("Beat Surgeon\nis raiding!"); Sparkle(6, 15); break;
                 default: demoRunning = false; break;
             }
             logger.info("Demo step {}", demoStep);
@@ -360,6 +410,21 @@ namespace Surgeon::Effects {
         flashAge = 0;
         return true;
     }
+
+    bool Sparkle(int look, int count) {
+        if (look < 0 || look > 6 || sparkles.size() >= 1024)
+            return false;
+        for (; count > 0 && sparkles.size() < 1024; count--)
+            sparkles.push_back(look);
+        return true;
+    }
+
+    void Banner(std::string const& text) {
+        if (banners.size() < 20)
+            banners.push_back(text);
+    }
+
+    bool Playing() { return InMap() && clock > 2; }
 
     void MapLoaded() {
         Reset();
@@ -450,6 +515,7 @@ namespace Surgeon::Effects {
         if (bombNote && (bombAge += passed) > BombTimeout)
             Forget(bombNote);
         Flash(passed);
+        ShowBanner(passed);
         MoveTexts(passed);
     }
 
@@ -504,6 +570,7 @@ namespace Surgeon::Effects {
     }
 
     void NoteCut(GameNoteController* cut, Vector3 where) {
+        Spray(where);
         if (!bombNote || static_cast<NoteControllerBase*>(cut) != bombNote)
             return;
         auto text = bombs.empty() ? std::string() : bombs.front();

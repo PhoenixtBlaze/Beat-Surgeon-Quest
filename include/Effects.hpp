@@ -25,6 +25,13 @@ namespace Surgeon::Effects {
     bool Speed(Command which, float seconds = 30);
     bool Flashbang();
 
+    // The next notes you cut spray sparkles. Looks 0 to 4 are bits from few to many, 5 is a sub, 6 a raid.
+    bool Sparkle(int look, int notes);
+    // Text in front of the player
+    void Banner(std::string const& text);
+    // In a map that has been running for a moment
+    bool Playing();
+
     // Shows every effect in turn in the next map, to try them without a chat
     extern bool demo;
 

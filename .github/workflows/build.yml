@@ -35,6 +35,9 @@ jobs:
       - name: Check the headset can load it
         run: |
           readelf -d build/libbeat-surgeon.so | grep NEEDED
+          # the login checks certificates from memory, which only some TLS libraries can do
+          strings build/libbeat-surgeon.so | grep -iE '^(OpenSSL|mbed TLS|BoringSSL|libcurl)[ /][0-9]' | sort -u | head
+          ls -la extern/libs
           nm -D --defined-only build/libbeat-surgeon.so | grep -E ' (setup|late_load)$'
           ! nm -D --undefined-only build/libbeat-surgeon.so | grep -i A64Hook
           # everything it needs has to exist in the oldest mods it accepts, or the game refuses to load it

@@ -21,6 +21,7 @@ namespace Surgeon {
         for (int i = 0; i < CommandCount; i++) {
             on[i] = Commands[i].on;
             cooldown[i] = Commands[i].cooldown;
+            cost[i] = 500;
         }
     }
 
@@ -56,6 +57,11 @@ namespace Surgeon {
         flag("beatLeader", beatLeader);
         flag("scoreSaber", scoreSaber);
         flag("accSaber", accSaber);
+        flag("bitEffects", bitEffects);
+        flag("subEffects", subEffects);
+        flag("followEffects", followEffects);
+        flag("raidEffects", raidEffects);
+        flag("replies", replies);
         for (int i = 0; i < CommandCount; i++) {
             std::string key = Commands[i].key;
             bool enabled = on[i];
@@ -64,6 +70,10 @@ namespace Surgeon {
             auto it = d.FindMember((key + "Cooldown").c_str());
             if (it != d.MemberEnd() && it->value.IsInt())
                 cooldown[i] = std::clamp(it->value.GetInt(), 0, 600);
+            flag(key + "Points", points[i]);
+            it = d.FindMember((key + "Cost").c_str());
+            if (it != d.MemberEnd() && it->value.IsInt())
+                cost[i] = std::clamp(it->value.GetInt(), 1, 1000000);
         }
     }
 
@@ -84,10 +94,18 @@ namespace Surgeon {
         flag("beatLeader", beatLeader);
         flag("scoreSaber", scoreSaber);
         flag("accSaber", accSaber);
+        flag("bitEffects", bitEffects);
+        flag("subEffects", subEffects);
+        flag("followEffects", followEffects);
+        flag("raidEffects", raidEffects);
+        flag("replies", replies);
         for (int i = 0; i < CommandCount; i++) {
             flag(Commands[i].key, on[i]);
             w.Key((std::string(Commands[i].key) + "Cooldown").c_str());
             w.Int(cooldown[i]);
+            flag(std::string(Commands[i].key) + "Points", points[i]);
+            w.Key((std::string(Commands[i].key) + "Cost").c_str());
+            w.Int(cost[i]);
         }
         w.EndObject();
         std::error_code error;

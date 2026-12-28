@@ -25,11 +25,15 @@ namespace Surgeon {
         bool connect = true;
         std::array<bool, CommandCount> on;
         std::array<int, CommandCount> cooldown;
+        std::array<bool, CommandCount> points{}; // can be redeemed with channel points
+        std::array<int, CommandCount> cost;
         std::string bombName = "bomb";
         bool showName = true;       // the viewer's name under a !bmsg text
         bool speedExclusive = true; // one speed effect at a time
         bool everyone = true, vips = false, subs = false;
         bool protectRanked = true, beatLeader = true, scoreSaber = true, accSaber = true;
+        bool bitEffects = true, subEffects = true, followEffects = true, raidEffects = true;
+        bool replies = true; // write in chat, when signed in
 
         Config();
         void Load();

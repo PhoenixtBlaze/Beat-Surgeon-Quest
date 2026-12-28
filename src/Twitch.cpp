@@ -10,12 +10,14 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <random>
 #include <thread>
 
 #include "Chat.hpp"
+#include "Events.hpp"
 #include "main.hpp"
 
 namespace Surgeon::Twitch {
@@ -46,19 +48,45 @@ namespace Surgeon::Twitch {
             return true;
         }
 
+        // Twitch writes spaces and a few others differently in tags
+        std::string Plain(std::string const& raw) {
+            std::string text;
+            for (size_t i = 0; i < raw.size(); i++) {
+                if (raw[i] != '\\' || i + 1 == raw.size()) {
+                    text += raw[i];
+                    continue;
+                }
+                char next = raw[++i];
+                text += next == 's' ? ' ' : next == ':' ? ';' : next == 'r' || next == 'n' ? ' ' : next;
+            }
+            return text;
+        }
+
         std::map<std::string, std::string> Tags(std::string const& raw) {
             std::map<std::string, std::string> tags;
             for (size_t at = 0; at < raw.size();) {
                 size_t end = std::min(raw.find(';', at), raw.size());
                 auto pair = raw.substr(at, end - at);
                 if (auto eq = pair.find('='); eq != std::string::npos)
-                    tags[pair.substr(0, eq)] = pair.substr(eq + 1);
+                    tags[pair.substr(0, eq)] = Plain(pair.substr(eq + 1));
                 at = end + 1;
             }
             return tags;
         }
 
+        // In a shared chat, messages of the other channels come along
+        bool Elsewhere(std::map<std::string, std::string>& tags) { return !tags["source-room-id"].empty() && tags["source-room-id"] != tags["room-id"]; }
+
         void Read(std::string const& line) {
+            if (line[0] == '@' && line.find(" :tmi.twitch.tv USERNOTICE #") == line.find(' ')) {
+                auto tags = Tags(line.substr(1, line.find(' ') - 1));
+                if (!Elsewhere(tags))
+                    Later([tags]() {
+                        if (auto event = Events::Read(tags))
+                            Events::Add(*event);
+                    });
+                return;
+            }
             size_t command = line.find(" PRIVMSG #");
             size_t start = command == std::string::npos ? command : line.find(" :", command);
             if (start == std::string::npos)
@@ -71,6 +99,7 @@ namespace Surgeon::Twitch {
                 prefix = space + 1;
             }
             Message m;
+            m.id = tags["user-id"];
             m.text = line.substr(start + 2);
             m.user = tags["display-name"];
             if (m.user.empty()) {
@@ -83,6 +112,8 @@ namespace Surgeon::Twitch {
             m.mod = tags["mod"] == "1" || badges.find(",moderator/") != std::string::npos || badges.find(",lead_moderator/") != std::string::npos;
             m.vip = badges.find(",vip/") != std::string::npos;
             m.sub = tags["subscriber"] == "1" || badges.find(",founder/") != std::string::npos;
+            if (int bits = std::atoi(tags["bits"].c_str()); bits > 0 && !Elsewhere(tags))
+                Later([bits]() { Events::Add(Events::Bits(bits)); });
             if (m.text.find('!') != std::string::npos)
                 Later([m]() { Chat::Handle(m); });
         }

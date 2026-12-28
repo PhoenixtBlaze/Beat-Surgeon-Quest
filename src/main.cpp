@@ -1,5 +1,6 @@
 #include "main.hpp"
 
+#include "Account.hpp"
 #include "Config.hpp"
 #include "Twitch.hpp"
 
@@ -28,5 +29,6 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     Surgeon::RegisterMenus();
     if (Surgeon::config.connect && !Surgeon::config.channel.empty())
         Surgeon::Twitch::Connect(Surgeon::config.channel);
+    Surgeon::Account::Start();
     logger.info("Beat Surgeon {} loaded", VERSION);
 }

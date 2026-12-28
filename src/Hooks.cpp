@@ -1,4 +1,5 @@
 #include "Effects.hpp"
+#include "Events.hpp"
 #include "Ranked.hpp"
 #include "main.hpp"
 
@@ -37,7 +38,10 @@ MAKE_HOOK_MATCH(MapLoads, &GameplayCoreInstaller::InstallBindings, void, Gamepla
 MAKE_HOOK_MATCH(SongFrame, &AudioTimeSyncController::Update, void, AudioTimeSyncController* self) {
     Surgeon::Guard("Changing the speed", [&]() { Surgeon::Effects::BeforeFrame(self); });
     SongFrame(self);
-    Surgeon::Guard("Running the effects", [&]() { Surgeon::Effects::AfterFrame(self); });
+    Surgeon::Guard("Running the effects", [&]() {
+        Surgeon::Effects::AfterFrame(self);
+        Surgeon::Events::Tick();
+    });
 }
 
 MAKE_HOOK_MATCH(SongGone, &AudioTimeSyncController::OnDestroy, void, AudioTimeSyncController* self) {

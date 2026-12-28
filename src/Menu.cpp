@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <list>
 
+#include "Account.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
@@ -27,7 +28,8 @@ namespace Surgeon {
         // Settings that chat or the other menu can change too
         struct Switch { SafePtrUnity<BSML::ToggleSetting> toggle; bool (*now)(int); int which; };
         std::list<Switch> switches;
-        std::list<SafePtrUnity<HMUI::CurvedTextMeshPro>> statuses;
+        struct Line { SafePtrUnity<HMUI::CurvedTextMeshPro> text; std::string (*now)(); };
+        std::list<Line> statuses;
         bool refreshing = false; // so showing a value doesn't count as changing it
         std::string typed;
 
@@ -56,9 +58,10 @@ namespace Surgeon {
 
         void Title(UnityEngine::Transform* to, std::string const& text) { BSML::Lite::CreateText(to, "<b>" + text + "</b>", 5.0f); }
 
-        void Status(UnityEngine::Transform* to) {
-            auto text = BSML::Lite::CreateText(to, Twitch::Status(), 4.0f);
-            statuses.emplace_back() = text;
+        void Status(UnityEngine::Transform* to, std::string (*now)()) {
+            auto& line = statuses.emplace_back();
+            line.text = BSML::Lite::CreateText(to, now(), 4.0f);
+            line.now = now;
         }
 
         void AddCommands(UnityEngine::Transform* to) {
@@ -74,16 +77,16 @@ namespace Surgeon {
         void Main(UnityEngine::Transform* view) {
             auto to = BSML::Lite::CreateScrollableSettingsContainer(view)->get_transform();
             Title(to, "Twitch chat");
-            Status(to);
+            Status(to, Twitch::Status);
             typed = config.channel;
             BSML::Lite::CreateStringSetting(to, "Twitch channel", config.channel, [](StringW value) { typed = value ? static_cast<std::string>(value) : ""; });
             BSML::Lite::CreateUIButton(to, "Connect", []() {
                 Guard("Connecting", []() {
                     auto channel = Twitch::Clean(typed);
                     if (channel.empty()) {
-                        for (auto& status : statuses)
-                            if (status)
-                                status->set_text("Type your channel name first, like phoenixblaze0");
+                        for (auto& line : statuses)
+                            if (line.text && line.now == Twitch::Status)
+                                line.text->set_text("Type your channel name first, like phoenixblaze0");
                         return;
                     }
                     config.channel = channel;
@@ -99,6 +102,21 @@ namespace Surgeon {
                     Twitch::Disconnect();
                 });
             });
+
+            Title(to, "Twitch login");
+            Status(to, Account::Status);
+            BSML::Lite::CreateText(to, "Needed for channel points, follows and chat replies. Commands, bits, subs and raids work without it.", 3.0f);
+            BSML::Lite::CreateUIButton(to, "Sign in with Twitch", []() { Guard("Signing in", Account::SignIn); });
+            BSML::Lite::CreateUIButton(to, "Sign out", []() { Guard("Signing out", Account::SignOut); });
+            Add<&Config::replies>(to, "Reply in chat", "Says in your chat when a reward is refunded or a moderator changes a command");
+
+            Title(to, "Stream events");
+            Add<&Config::bitEffects>(to, "Bits", "Your next cuts spray sparkles, more of them for more bits");
+            Add<&Config::subEffects>(to, "Subs and gift subs", "Shows who it was, and your next cuts sparkle");
+            Add<&Config::followEffects>(to, "Follows", "Shows who followed. Needs the Twitch login");
+            Add<&Config::raidEffects>(to, "Raids", "Shows who raids, and one note sparkles for each raider, up to 100");
+            BSML::Lite::CreateText(to, "Events during a ranked map or in the menu are shown in your next unranked map.", 3.0f);
+            BSML::Lite::CreateText(to, "Beat Surgeon supporters can also use !glitter, !raid, !smsg, !subcubes and !fmsg.", 3.0f);
 
             Title(to, "Commands");
             AddCommands(to);
@@ -123,7 +141,23 @@ namespace Surgeon {
                 BSML::Lite::CreateIncrementSetting(to, Commands[i].label, 0, 5, config.cooldown[i], 0, 600, [i](float value) {
                     config.cooldown[i] = (int) value;
                     config.Save();
+                    if (config.points[i])
+                        Account::SyncRewards(true);
                 });
+
+            Title(to, "Channel points");
+            BSML::Lite::CreateText(to, "Needs the Twitch login and an Affiliate or Partner channel. Viewers get their points back when it can't start.", 3.0f);
+            for (int i = 0; i < CommandCount; i++) {
+                Add(to, Commands[i].label, "Adds a reward for this to your channel. The command itself has to be on too", [](int which) { return config.points[which]; }, i, [i](bool on) {
+                    config.points[i] = on;
+                    Account::SyncRewards(true);
+                });
+                BSML::Lite::CreateIncrementSetting(to, "Cost", 0, 100, config.cost[i], 100, 100000, [i](float value) {
+                    config.cost[i] = (int) value;
+                    config.Save();
+                    Account::SyncRewards(true);
+                });
+            }
 
             Title(to, "Ranked maps");
             Add<&Config::protectRanked>(to, "No commands on ranked maps");
@@ -139,7 +173,7 @@ namespace Surgeon {
 
         void Tab(UnityEngine::Transform* view) {
             auto to = BSML::Lite::CreateScrollableSettingsContainer(view)->get_transform();
-            Status(to);
+            Status(to, Twitch::Status);
             AddCommands(to);
             AddDemo(to);
         }
@@ -147,11 +181,10 @@ namespace Surgeon {
 
     void RefreshMenus() {
         Guard("Refreshing the menu", []() {
-            statuses.remove_if([](auto& text) { return !text; });
+            statuses.remove_if([](auto& line) { return !line.text; });
             switches.remove_if([](auto& entry) { return !entry.toggle; });
-            auto status = Twitch::Status();
-            for (auto& text : statuses)
-                text->set_text(status);
+            for (auto& line : statuses)
+                line.text->set_text(line.now());
             refreshing = true;
             for (auto& entry : switches)
                 Guard("Refreshing a switch", [&]() {

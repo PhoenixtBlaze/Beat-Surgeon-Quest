@@ -1,11 +1,11 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "sharedDir": "shared",
   "dependenciesDir": "extern",
   "info": {
     "name": "Beat Surgeon",
     "id": "beat-surgeon",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "url": "https://github.com/iamgage/Beat-Surgeon-Quest-",
     "additionalData": { "overrideSoName": "libbeat-surgeon.so", "cmake": true }
   },
@@ -23,6 +23,7 @@
     { "id": "bsml", "versionRange": "^0.4.55", "additionalData": {} },
     { "id": "metacore", "versionRange": "^1.6.3", "additionalData": {} },
     { "id": "web-utils", "versionRange": "^0.6.8", "additionalData": {} },
+    { "id": "libcurl", "versionRange": "=8.5.0", "additionalData": {} },
     { "id": "paper2_scotland2", "versionRange": "=4.6.4", "additionalData": {} }
   ]
 }
