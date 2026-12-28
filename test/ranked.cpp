@@ -11,6 +11,7 @@
 namespace Surgeon {
     Config config;
     Config::Config() {}
+    namespace Account { void Say(std::string) {} }
     static std::mutex lock;
     static std::vector<std::function<void()>> queue;
     void Later(std::function<void()> run) { std::lock_guard g(lock); queue.push_back(run); }

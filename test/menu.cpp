@@ -6,7 +6,9 @@
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
+#include "Sub.hpp"
 #include "Menu.hpp"
+#include "Room.hpp"
 #include "Twitch.hpp"
 using namespace Surgeon;
 namespace Surgeon {
@@ -17,7 +19,9 @@ namespace Surgeon {
     namespace Effects { bool demo = false; }
     namespace Chat { bool Paused() { return false; } void SetPaused(bool) {} }
     namespace Twitch { std::string Clean(std::string t) { return t; } void Connect(std::string const&) {} void Disconnect() {} std::string Status() { return "Reading the chat of phoenixblaze0"; } }
-    namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
+    namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } std::string Login() { return ""; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
+    namespace Room { std::string Status() { return "Not in a Multiplayer+ room"; } }
+    namespace Sub { void Sync() {} }
 }
 namespace Surgeon::Ui {
     struct Spot { int id; };

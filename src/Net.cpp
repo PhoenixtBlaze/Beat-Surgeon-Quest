@@ -46,6 +46,14 @@ namespace Surgeon::Net {
 
     void Start() { curl_global_init(CURL_GLOBAL_ALL); }
 
+    void Trust(void* curl) {
+        auto& trusted = Certificates();
+        curl_blob blob{(void*) trusted.data(), trusted.size(), CURL_BLOB_NOCOPY};
+        curl_easy_setopt((CURL*) curl, CURLOPT_CAINFO_BLOB, &blob);
+        curl_easy_setopt((CURL*) curl, CURLOPT_SSL_VERIFYPEER, 1L);
+        curl_easy_setopt((CURL*) curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    }
+
     Reply Send(char const* method, std::string const& url, std::vector<std::string> const& headers, std::string const& body) {
         Reply reply;
         auto curl = curl_easy_init();

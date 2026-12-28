@@ -2,7 +2,7 @@
 
 #include <string>
 
-// Reads a Twitch chat without logging in. Bits, subs and raids are in there too.
+// Reads a Twitch chat over TLS without logging in. Bits, subs and raids are in there too.
 namespace Surgeon::Twitch {
     struct Message {
         std::string user, text, id;

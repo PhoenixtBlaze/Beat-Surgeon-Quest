@@ -1,8 +1,11 @@
 #include "main.hpp"
 
 #include "Account.hpp"
+#include "Chat.hpp"
 #include "Config.hpp"
+#include "Life.hpp"
 #include "Net.hpp"
+#include "Room.hpp"
 #include "Twitch.hpp"
 
 #include "bsml/shared/BSML.hpp"
@@ -29,8 +32,19 @@ extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     custom_types::Register::AutoRegister();
     Surgeon::InstallHooks();
     Surgeon::RegisterMenus();
-    if (Surgeon::config.connect && !Surgeon::config.channel.empty())
-        Surgeon::Twitch::Connect(Surgeon::config.channel);
+    Surgeon::Life::Watch();
+    if (auto channel = Surgeon::Twitch::Clean(Surgeon::config.channel); Surgeon::config.connect && !channel.empty()) {
+        Surgeon::config.channel = channel;
+        Surgeon::Twitch::Connect(channel);
+    }
     Surgeon::Account::Start();
+    Surgeon::Room::Start();
+    // The song hook also drains the queue. This keeps it moving in the menu.
+    static void (*pump)() = +[]() {
+        Surgeon::Chat::Tick();
+        Surgeon::Room::Tick();
+        Surgeon::Later([]() { pump(); });
+    };
+    Surgeon::Later([]() { pump(); });
     logger.info("Beat Surgeon {} loaded", VERSION);
 }

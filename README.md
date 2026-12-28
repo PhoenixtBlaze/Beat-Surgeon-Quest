@@ -4,6 +4,8 @@ A standalone Quest port of [Beat Surgeon](https://github.com/PhoenixtBlaze/BeatS
 
 The idea, the effects and their settings are Phoenix's work. If you enjoy it, support him on [Twitch](https://www.twitch.tv/phoenixblaze0). Ported by iamgage.
 
+Effects might not work properly. The assets are not ready for Quest yet and are being worked on.
+
 ## Install
 
 1. Mod Beat Saber with ModsBeforeFriday.
@@ -33,19 +35,19 @@ No stream? Turn on **Try every effect in the next map** under **Settings** and p
 | `!surgeon enable`, `!surgeon disable` | Moderators: all commands on or off |
 | `!surgeon <command> on`, `off` | Moderators: one command on or off |
 
-Faster and super fast start switched off, like on PC. Commands are blocked on maps ranked on BeatLeader, ScoreSaber or AccSaber, and in multiplayer.
+Faster and super fast start switched off, like on PC. Commands are blocked on maps ranked on BeatLeader, ScoreSaber or AccSaber. Multiplayer stays blocked until a Multiplayer+ room sync is connected.
 
 ## Stream events
 
-Bits, subs, gift subs and raids show up by themselves once you are connected to your chat: your next cuts spray sparkles, and names float past for subs and raids. Events that arrive in the menu or on a ranked map wait for your next unranked map.
+Bits, subs, gift subs and raids start switched off. Turn them on under **Commands** if you want them: your next cuts spray sparkles, and names float past for subs and raids. Events that arrive in the menu or on a ranked map wait for your next unranked map, and a toggle switched off while they wait is checked again when they play.
 
-Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
+Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept encrypted in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
 
 If you or the viewer supports Beat Surgeon, chat can also use `!glitter <bits>`, `!raid <raiders>`, `!smsg <text>`, `!subcubes <notes>` and `!fmsg <text>`.
 
 ## Not in this version
 
-YouTube chat, the Patreon login and Multiplayer+.
+Floating chat is a beta feature and is not included. ChatPlex chat intake is not available on the Quest ChatPlex SDK. Extra supporter bomb fonts, explosions, raid cuts and outlines need the PC effect bundle, which is not in this build. Effects might not work properly because those Quest assets are not ready and are being worked on.
 
 ## Credits
 

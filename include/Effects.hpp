@@ -15,6 +15,8 @@
 namespace Surgeon::Effects {
     bool InMap();
     bool Multiplayer();
+    // A duration effect that is already running. Instant effects are never busy.
+    bool Busy(Command which);
 
     // Each returns false when it can't start. Seconds only count while the song plays.
     bool Rainbow(float seconds = 30);

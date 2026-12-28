@@ -47,6 +47,21 @@ namespace Surgeon {
         };
         word("channel", channel);
         word("bombName", bombName);
+        word("bombFont", bombFont);
+        word("explosionStyle", explosionStyle);
+        word("raidCutStyle", raidCutStyle);
+        auto number = [&](char const* key, int& to, int least, int most) {
+            auto it = d.FindMember(key);
+            if (it != d.MemberEnd() && it->value.IsInt())
+                to = std::clamp(it->value.GetInt(), least, most);
+        };
+        number("effectSeconds", effectSeconds, 5, 120);
+        number("flashPower", flashPower, 1, 200);
+        number("flashHold", flashHold, 0, 10);
+        number("flashFade", flashFade, 1, 10);
+        number("textSeconds", textSeconds, 2, 15);
+        number("ghostLead", ghostLead, 0, 100);
+        number("disappearLead", disappearLead, 0, 100);
         flag("connect", connect);
         flag("showName", showName);
         flag("speedExclusive", speedExclusive);
@@ -62,6 +77,8 @@ namespace Surgeon {
         flag("followEffects", followEffects);
         flag("raidEffects", raidEffects);
         flag("replies", replies);
+        flag("multiplayerEffects", multiplayerEffects);
+        flag("outline", outline);
         for (int i = 0; i < CommandCount; i++) {
             std::string key = Commands[i].key;
             bool enabled = on[i];
@@ -83,6 +100,9 @@ namespace Surgeon {
         w.StartObject();
         w.Key("channel"); w.String(channel.c_str());
         w.Key("bombName"); w.String(bombName.c_str());
+        w.Key("bombFont"); w.String(bombFont.c_str());
+        w.Key("explosionStyle"); w.String(explosionStyle.c_str());
+        w.Key("raidCutStyle"); w.String(raidCutStyle.c_str());
         auto flag = [&](std::string const& key, bool value) { w.Key(key.c_str()); w.Bool(value); };
         flag("connect", connect);
         flag("showName", showName);
@@ -99,6 +119,16 @@ namespace Surgeon {
         flag("followEffects", followEffects);
         flag("raidEffects", raidEffects);
         flag("replies", replies);
+        flag("multiplayerEffects", multiplayerEffects);
+        flag("outline", outline);
+        auto number = [&](char const* key, int value) { w.Key(key); w.Int(value); };
+        number("effectSeconds", effectSeconds);
+        number("flashPower", flashPower);
+        number("flashHold", flashHold);
+        number("flashFade", flashFade);
+        number("textSeconds", textSeconds);
+        number("ghostLead", ghostLead);
+        number("disappearLead", disappearLead);
         for (int i = 0; i < CommandCount; i++) {
             flag(Commands[i].key, on[i]);
             w.Key((std::string(Commands[i].key) + "Cooldown").c_str());
