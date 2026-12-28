@@ -2,33 +2,19 @@
 #include "Net.hpp"
 #include <cstdio>
 #include <cstdlib>
-#include <arpa/inet.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
+#include <sstream>
 #include <string>
 #include "libcurl/shared/curl.h"
 
-// Names can't be looked up outside Android, so the build looks them up first: ADDRESSES="name=1.2.3.4 ..."
-extern "C" int __wrap_getaddrinfo(char const* name, char const* port, addrinfo const* hints, addrinfo** found) {
-    std::string all = std::string(" ") + getenv("ADDRESSES") + " ", key = std::string(" ") + name + "=";
-    auto at = all.find(key);
-    printf("looking up %s %s, family %d\n", name, port ? port : "", hints ? hints->ai_family : -1);
-    if (at == std::string::npos || (hints && hints->ai_family == AF_INET6))
-        return EAI_NONAME;
-    at += key.size();
-    struct Both { addrinfo info; sockaddr_in address; };
-    auto both = (Both*) calloc(1, sizeof(Both)); // bionic frees it in one go too
-    both->address.sin_family = AF_INET;
-    both->address.sin_port = htons(port ? atoi(port) : 0);
-    inet_pton(AF_INET, all.substr(at, all.find(' ', at) - at).c_str(), &both->address.sin_addr);
-    both->info.ai_family = AF_INET;
-    both->info.ai_socktype = SOCK_STREAM;
-    both->info.ai_protocol = IPPROTO_TCP;
-    both->info.ai_addrlen = sizeof(sockaddr_in);
-    both->info.ai_addr = (sockaddr*) &both->address;
-    *found = &both->info;
-    return 0;
+// Names can't be looked up outside Android, so the build does that first: ADDRESSES="name:443:1.2.3.4 ..."
+extern "C" CURLcode __real_curl_easy_perform(CURL*);
+extern "C" CURLcode __wrap_curl_easy_perform(CURL* curl) {
+    curl_slist* list = nullptr;
+    std::istringstream all(getenv("ADDRESSES"));
+    for (std::string one; all >> one;)
+        list = curl_slist_append(list, one.c_str());
+    curl_easy_setopt(curl, CURLOPT_RESOLVE, list);
+    return __real_curl_easy_perform(curl);
 }
 
 // Android wants this much alignment from a static program

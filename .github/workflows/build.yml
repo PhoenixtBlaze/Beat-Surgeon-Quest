@@ -62,9 +62,9 @@ jobs:
         run: |
           sudo apt-get update -qq; sudo apt-get install -y qemu-user >/dev/null
           bin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          "$bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -ldl -Wl,--wrap=getaddrinfo -o /tmp/net
+          "$bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -ldl -Wl,--wrap=curl_easy_perform -o /tmp/net
           sudo mkdir -p /system/etc/security/cacerts && sudo cp -L /etc/ssl/certs/*.pem /system/etc/security/cacerts/
-          for h in phoenixblaze0.duckdns.org api.twitch.tv wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h=$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
+          for h in phoenixblaze0.duckdns.org api.twitch.tv wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h:443:$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
           echo "$ADDRESSES"
           ADDRESSES="$ADDRESSES" qemu-aarch64 /tmp/net
       - name: Pack
