@@ -1,5 +1,5 @@
 #include <algorithm>
-#include <vector>
+#include <list>
 
 #include "Chat.hpp"
 #include "Config.hpp"
@@ -26,8 +26,8 @@ namespace Surgeon {
     namespace {
         // Settings that chat or the other menu can change too
         struct Switch { SafePtrUnity<BSML::ToggleSetting> toggle; bool (*now)(int); int which; };
-        std::vector<Switch> switches;
-        std::vector<SafePtrUnity<HMUI::CurvedTextMeshPro>> statuses;
+        std::list<Switch> switches;
+        std::list<SafePtrUnity<HMUI::CurvedTextMeshPro>> statuses;
         bool refreshing = false; // so showing a value doesn't count as changing it
         std::string typed;
 
@@ -43,7 +43,10 @@ namespace Surgeon {
             });
             if (!hint.empty())
                 BSML::Lite::AddHoverHint(toggle->get_gameObject(), hint);
-            switches.push_back({toggle, now, which});
+            auto& entry = switches.emplace_back();
+            entry.toggle = toggle;
+            entry.now = now;
+            entry.which = which;
         }
         // For a plain on/off setting
         template <bool Config::*Setting>
@@ -55,7 +58,7 @@ namespace Surgeon {
 
         void Status(UnityEngine::Transform* to) {
             auto text = BSML::Lite::CreateText(to, Twitch::Status(), 4.0f);
-            statuses.emplace_back(text);
+            statuses.emplace_back() = text;
         }
 
         void AddCommands(UnityEngine::Transform* to) {
@@ -144,8 +147,8 @@ namespace Surgeon {
 
     void RefreshMenus() {
         Guard("Refreshing the menu", []() {
-            std::erase_if(statuses, [](auto& text) { return !text; });
-            std::erase_if(switches, [](auto& entry) { return !entry.toggle; });
+            statuses.remove_if([](auto& text) { return !text; });
+            switches.remove_if([](auto& entry) { return !entry.toggle; });
             auto status = Twitch::Status();
             for (auto& text : statuses)
                 text->set_text(status);

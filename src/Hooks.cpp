@@ -46,6 +46,7 @@ MAKE_HOOK_MATCH(SongGone, &AudioTimeSyncController::OnDestroy, void, AudioTimeSy
 }
 
 MAKE_HOOK_MATCH(NoteInit, &ColorNoteVisuals::HandleNoteControllerDidInit, void, ColorNoteVisuals* self, NoteControllerBase* note) {
+    Surgeon::Guard("Restoring a note", [&]() { if (note) Surgeon::Effects::NoteReused(note); });
     NoteInit(self, note);
     Surgeon::Guard("Changing a note", [&]() { if (note) Surgeon::Effects::NoteAppeared(self, note); });
 }

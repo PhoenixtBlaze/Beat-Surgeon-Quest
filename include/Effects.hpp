@@ -33,6 +33,7 @@ namespace Surgeon::Effects {
     void MapEnded(GlobalNamespace::AudioTimeSyncController* audio);
     void BeforeFrame(GlobalNamespace::AudioTimeSyncController* audio);
     void AfterFrame(GlobalNamespace::AudioTimeSyncController* audio);
+    void NoteReused(GlobalNamespace::NoteControllerBase* note); // before the game sets it up again
     void NoteAppeared(GlobalNamespace::ColorNoteVisuals* visuals, GlobalNamespace::NoteControllerBase* note);
     void NoteGone(GlobalNamespace::ColorNoteVisuals* visuals);
     void NoteCut(GlobalNamespace::GameNoteController* note, UnityEngine::Vector3 where);

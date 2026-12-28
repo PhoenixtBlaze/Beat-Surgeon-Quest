@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <list>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -81,8 +82,8 @@ namespace Surgeon::Effects {
         std::vector<Light> lights;
         float flashAge = -1;
 
-        struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age; };
-        std::vector<Text> texts;
+        struct Text { SafePtrUnity<TMPro::TextMeshPro> text; Vector3 from, to; float age = 0; };
+        std::list<Text> texts;
 
         SafePtrUnity<AudioTimeSyncController> song;
         bool multiplayer = false;
@@ -213,13 +214,16 @@ namespace Surgeon::Effects {
             if (texts.size() >= 12) {
                 if (texts.front().text)
                     Object::Destroy(texts.front().text->get_gameObject());
-                texts.erase(texts.begin());
+                texts.pop_front();
             }
-            texts.push_back({text, from, to, 0});
+            auto& moving = texts.emplace_back();
+            moving.text = text;
+            moving.from = from;
+            moving.to = to;
         }
 
         void MoveTexts(float passed) {
-            std::erase_if(texts, [&](Text& t) {
+            texts.remove_if([&](Text& t) {
                 if (!t.text)
                     return true;
                 t.age += passed;
@@ -449,8 +453,9 @@ namespace Surgeon::Effects {
         MoveTexts(passed);
     }
 
+    void NoteReused(NoteControllerBase* controller) { Forget(controller); }
+
     void NoteAppeared(ColorNoteVisuals* visuals, NoteControllerBase* controller) {
-        Forget(controller);
         auto data = controller->get_noteData();
         if (!data || multiplayer)
             return;
