@@ -77,7 +77,7 @@ namespace Surgeon::Net {
             reply.status = (int) status;
         } else {
             // without what follows the ?, that can hold the login code
-            logger.warn("{} {}: {}", method, url.substr(0, url.find('?')), curl_easy_strerror(result));
+            logger.warn("{} {}: curl error {}", method, url.substr(0, url.find('?')), (int) result);
         }
         curl_slist_free_all(list);
         curl_easy_cleanup(curl);
