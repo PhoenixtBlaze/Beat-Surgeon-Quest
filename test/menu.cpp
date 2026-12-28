@@ -20,9 +20,9 @@ namespace Surgeon {
     namespace Account { void SignIn() {} void SignOut() {} bool Supporter() { return supporter; } void SyncRewards(bool) {} std::string Status() { return "Signed in as phoenixblaze0. Channel points need a Twitch Affiliate or Partner channel"; } }
 }
 namespace Surgeon::Ui {
-    struct Object { int id; };
+    struct Spot { int id; };
     static int count = 0;
-    static Node Make() { return new Object{++count}; }
+    static Node Make() { return new Spot{++count}; }
     static std::string Quote(std::string const& s) { std::string o = "\""; for (char c : s) if (c == '"') o += "\\\""; else o += c; return o + "\""; }
     static void Put(char const* kind, Node page, float x, float y, float w, float h, std::string text = "", std::string more = "") { printf("{\"kind\":\"%s\",\"page\":%d,\"x\":%g,\"y\":%g,\"w\":%g,\"h\":%g,\"text\":%s%s}\n", kind, page->id, x, y, w, h, Quote(text).c_str(), more.c_str()); }
     Node Page(Node parent, float w, float h) { auto n = Make(); printf("{\"kind\":\"page\",\"id\":%d,\"parent\":%d,\"w\":%g,\"h\":%g}\n", n->id, parent->id, w, h); return n; }

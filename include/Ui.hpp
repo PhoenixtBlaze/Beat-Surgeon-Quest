@@ -9,8 +9,8 @@
 #include <vector>
 
 namespace Surgeon::Ui {
-    struct Object;
-    using Node = Object*;
+    struct Spot;
+    using Node = Spot*;
     using Flag = std::function<bool()>;
     using Words = std::function<std::string()>;
     enum class Side { Left, Middle, Right };
