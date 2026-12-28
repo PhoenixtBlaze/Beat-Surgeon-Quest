@@ -538,12 +538,20 @@ namespace Surgeon::Effects {
     }
 
     bool Flashbang() {
-        std::erase_if(cachedLights, [](Light const& l) { return !l.light || !l.light->get_isActiveAndEnabled(); });
+        std::vector<Light> alive;
+        alive.reserve(cachedLights.size());
+        for (auto& l : cachedLights)
+            if (l.light && l.light->get_isActiveAndEnabled())
+                alive.push_back(Light{l.light.ptr(), l.color, l.power});
+        cachedLights.swap(alive);
         if (cachedLights.empty())
             for (auto light : Resources::FindObjectsOfTypeAll<TubeBloomPrePassLight*>())
                 if (light && light->get_isActiveAndEnabled())
-                    cachedLights.push_back({light, light->get_color(), light->get_bloomFogIntensityMultiplier()});
-        lights = cachedLights;
+                    cachedLights.push_back(Light{light, light->get_color(), light->get_bloomFogIntensityMultiplier()});
+        lights.clear();
+        lights.reserve(cachedLights.size());
+        for (auto& l : cachedLights)
+            lights.push_back(Light{l.light.ptr(), l.color, l.power});
         logger.info("Flashing {} lights", lights.size());
         if (lights.empty())
             return false;
@@ -740,7 +748,8 @@ namespace Surgeon::Effects {
             if (note.ghost)
                 Show(note.cubes, false);
         }
-        notes.insert_or_assign(controller, std::move(note));
+        notes.erase(controller);
+        notes.emplace(controller, std::move(note));
     }
 
     void NoteGone(ColorNoteVisuals* visuals) {
