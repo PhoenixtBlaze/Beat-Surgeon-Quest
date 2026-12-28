@@ -37,8 +37,12 @@ mkdir -p "$work/combo/curl" "$work/combo/ssl" "$work/combo/crypto"
 (cd "$work/combo/ssl" && ar x "$work/out/lib/libssl.a")
 (cd "$work/combo/crypto" && ar x "$work/out/lib/libcrypto.a")
 ar rcs "$work/combo/libcurl.a" "$work/combo/curl/"*.o "$work/combo/ssl/"*.o "$work/combo/crypto/"*.o
-strings "$work/combo/libcurl.a" | grep -q 'OpenSSL 3.5.4'
-! strings "$work/combo/libcurl.a" | grep -q 'OpenSSL 1.1.1'
+# grep without -q so strings can finish; pipefail would otherwise treat SIGPIPE as failure
+strings "$work/combo/libcurl.a" | grep -F 'OpenSSL 3.5.4' >/dev/null
+if strings "$work/combo/libcurl.a" | grep -F 'OpenSSL 1.1.1' >/dev/null; then
+  echo "OpenSSL 1.1.1 is still in the combined archive" >&2
+  exit 1
+fi
 mkdir -p "$root/extern/libs" "$root/extern/includes/libcurl"
 rm -f "$root/extern/libs/libcurl.a"
 cp "$work/combo/libcurl.a" "$root/extern/libs/libcurl.a"
