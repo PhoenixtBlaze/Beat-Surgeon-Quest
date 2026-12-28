@@ -34,7 +34,7 @@
     },
     {
       "id": "custom-types",
-      "versionRange": "=0.18.4",
+      "versionRange": "=0.18.3",
       "additionalData": {}
     },
     {
@@ -51,7 +51,7 @@
     },
     {
       "id": "metacore",
-      "versionRange": "=1.6.3",
+      "versionRange": "=1.6.2",
       "additionalData": {}
     },
     {
