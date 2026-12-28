@@ -100,6 +100,26 @@ namespace Surgeon::Effects {
         SafePtrUnity<Material> bombLook;
         Vector3 bombScale{1, 1, 1};
         std::vector<GameObject*> spareBombs;
+        std::list<SafePtrUnity<GameObject>> ownBombs; // keeps every bomb from being garbage collected
+
+        // False for objects the game has destroyed too, which a plain pointer check misses
+        template <class T>
+        bool Alive(T* object) { return object && UnityW<T>(object).isAlive(); }
+
+        void FreeBomb(GameObject*& bomb) {
+            if (Alive(bomb)) {
+                bomb->SetActive(false);
+                bomb->get_transform()->SetParent(nullptr, false);
+                spareBombs.push_back(bomb);
+            }
+            bomb = nullptr;
+        }
+
+        GameObject* NewBomb() {
+            auto bomb = static_cast<GameObject*>(GameObject::New_ctor("BeatSurgeonBomb"));
+            ownBombs.emplace_back() = bomb;
+            return bomb;
+        }
         SafePtrUnity<BombExplosionEffect> explosion;
 
         struct Look { uint8_t r, g, b; int sparkles, pieces; };
@@ -173,12 +193,7 @@ namespace Surgeon::Effects {
         void Restore(Note& note) {
             Show(note.cubes, true);
             Show(note.overlays, true);
-            if (note.bomb) {
-                note.bomb->SetActive(false);
-                note.bomb->get_transform()->SetParent(nullptr, false);
-                spareBombs.push_back(note.bomb);
-            }
-            note.bomb = nullptr;
+            FreeBomb(note.bomb);
         }
 
         void Forget(NoteControllerBase* controller) {
@@ -218,12 +233,12 @@ namespace Surgeon::Effects {
                 return nullptr;
             }
             GameObject* bomb = nullptr;
-            while (!spareBombs.empty() && !bomb) {
+            while (!spareBombs.empty() && !Alive(bomb)) {
                 bomb = spareBombs.back();
                 spareBombs.pop_back();
             }
-            if (!bomb)
-                bomb = GameObject::New_ctor("BeatSurgeonBomb");
+            if (!Alive(bomb))
+                bomb = NewBomb();
             auto filter = bomb->GetComponent<MeshFilter*>();
             if (!filter)
                 filter = bomb->AddComponent<MeshFilter*>();
@@ -259,7 +274,7 @@ namespace Surgeon::Effects {
             while (!spareTexts.empty()) {
                 auto text = spareTexts.back();
                 spareTexts.pop_back();
-                if (text)
+                if (Alive(text))
                     return text;
             }
             auto text = GameObject::New_ctor("BeatSurgeonText")->AddComponent<TMPro::TextMeshPro*>();
@@ -337,7 +352,7 @@ namespace Surgeon::Effects {
             if (back <= 0 && flashHeld)
                 return; // hold: values were set once
             for (auto& l : lights) {
-                if (!l.light)
+                if (!Alive(l.light))
                     continue;
                 l.light->set_color(Fade(Color(1, 1, 1, 1), l.color, back));
                 l.light->set_bloomFogIntensityMultiplier(l.power * (power + (1 - power) * back));
@@ -392,11 +407,12 @@ namespace Surgeon::Effects {
                 if (text.text)
                     Object::Destroy(text.text->get_gameObject());
             for (auto text : spareTexts)
-                if (text)
+                if (Alive(text))
                     Object::Destroy(text->get_gameObject());
-            for (auto bomb : spareBombs)
+            for (auto& bomb : ownBombs)
                 if (bomb)
-                    Object::Destroy(bomb);
+                    Object::Destroy(bomb.ptr());
+            ownBombs.clear();
             texts.clear();
             spareTexts.clear();
             spareBombs.clear();
@@ -523,7 +539,7 @@ namespace Surgeon::Effects {
         flashAge = 0;
         flashHeld = false;
         for (auto& l : lights) {
-            if (!l.light)
+            if (!Alive(l.light))
                 continue;
             l.light->set_color(Color(1, 1, 1, 1));
             l.light->set_bloomFogIntensityMultiplier(l.power * (float) config.flashPower);
@@ -553,7 +569,7 @@ namespace Surgeon::Effects {
         RememberBomb();
         RememberFont();
         for (int i = 0; i < BombPool; i++) {
-            auto bomb = GameObject::New_ctor("BeatSurgeonBomb");
+            auto bomb = NewBomb();
             if (bombMesh)
                 bomb->AddComponent<MeshFilter*>()->set_sharedMesh(bombMesh.ptr());
             if (bombLook)
@@ -706,11 +722,7 @@ namespace Surgeon::Effects {
         std::erase_if(notes, [&](auto& entry) {
             if (entry.second.visuals != visuals)
                 return false;
-            if (entry.second.bomb) {
-                entry.second.bomb->SetActive(false);
-                entry.second.bomb->get_transform()->SetParent(nullptr, false);
-                spareBombs.push_back(entry.second.bomb);
-            }
+            FreeBomb(entry.second.bomb);
             if (bombNote == entry.first)
                 bombNote = nullptr;
             return true;
@@ -726,10 +738,7 @@ namespace Surgeon::Effects {
             bombs.pop_front();
         if (auto it = notes.find(bombNote); it != notes.end() && it->second.bomb) {
             // the cube stays hidden, it is about to disappear anyway
-            it->second.bomb->SetActive(false);
-            it->second.bomb->get_transform()->SetParent(nullptr, false);
-            spareBombs.push_back(it->second.bomb);
-            it->second.bomb = nullptr;
+            FreeBomb(it->second.bomb);
         }
         bombNote = nullptr;
         bombWait = BombPause;

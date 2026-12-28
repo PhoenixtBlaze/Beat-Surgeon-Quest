@@ -161,7 +161,7 @@ namespace Surgeon::Twitch {
         void Read(std::string const& line) {
             if (line[0] == '@' && line.find(" :tmi.twitch.tv USERNOTICE #") == line.find(' ')) {
                 auto tags = Tags(line.substr(1, line.find(' ') - 1));
-                if (!Elsewhere(tags) && !Sub::Live())
+                if (!Elsewhere(tags) && !Sub::Live(tags["msg-id"] == "raid" ? "channel.raid" : "channel.subscribe"))
                     Later([tags]() {
                         if (auto event = Events::Read(tags))
                             Events::Add(*event);

@@ -6,5 +6,6 @@
 namespace Surgeon::Sub {
     void Start(std::string access, std::string userId);
     void Stop();
-    bool Live();
+    // True while Twitch sends this kind of event, for example "channel.raid". Otherwise chat or polling has to cover it.
+    bool Live(std::string const& type);
 }

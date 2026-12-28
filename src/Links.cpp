@@ -128,10 +128,19 @@ namespace Surgeon::Links {
         }
 
         void PollLogin(std::string& state, int& tries, char const* path, std::string& access, std::string& refresh, int64_t& expires, std::string& status, char const* name) {
-            if (state.empty())
+            std::string asked;
+            {
+                std::lock_guard guard(lock);
+                asked = state;
+            }
+            if (asked.empty())
                 return;
-            auto reply = Net::Send("GET", std::string(Server) + path + "?state=" + Net::Escape(state), {});
-            if (reply.Good() && Take(reply.body, access, refresh, expires)) {
+            auto reply = Net::Send("GET", std::string(Server) + path + "?state=" + Net::Escape(asked), {});
+            bool in = reply.Good() && Take(reply.body, access, refresh, expires);
+            std::lock_guard guard(lock);
+            if (state != asked)
+                return; // a new sign-in was started meanwhile
+            if (in) {
                 state.clear();
                 status = std::string(name) + " is connected";
                 Later(RefreshMenus);
@@ -255,10 +264,13 @@ namespace Surgeon::Links {
 
         void Run() {
             Load();
+            {
+            std::lock_guard guard(lock);
             if (!ytRefresh.empty())
                 youtubeStatus = "YouTube is connected";
             if (!ptRefresh.empty())
                 patreonStatus = "Patreon is connected";
+            }
             while (true) {
                 PollLogin(ytState, ytTries, "/youtube/token", ytAccess, ytRefresh, ytExpires, youtubeStatus, "YouTube");
                 PollLogin(ptState, ptTries, "/patreon/token", ptAccess, ptRefresh, ptExpires, patreonStatus, "Patreon");

@@ -73,7 +73,7 @@ namespace Surgeon::Account {
         // Only used by the login's thread
         std::string access, refresh, userId, login;
         int64_t expires = 0;
-        Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{};
+        Clock::time_point lastRefresh{}, nextPass{}, nextFollows{}, nextPoints{}, syncAt{}, nextMissed{};
         bool syncWanted = false, syncOff = false, followsKnown = false, away = false;
         std::string loginState;
         int loginTries = 0;
@@ -521,10 +521,13 @@ namespace Surgeon::Account {
                 CheckPass();
             if (syncWanted && now >= syncAt)
                 Sync();
-            if (config.followEffects && now >= nextFollows && !Sub::Live())
+            if (config.followEffects && now >= nextFollows && !Sub::Live("channel.follow"))
                 Follows();
-            if (now >= nextPoints && !rewardIds.empty() && !Sub::Live())
+            // Asked now and then even while Twitch sends them, for the ones from before a reconnect
+            if (now >= nextPoints && !rewardIds.empty() && (now >= nextMissed || !Sub::Live("channel.channel_points_custom_reward_redemption.add"))) {
+                nextMissed = now + std::chrono::seconds(30);
                 Points();
+            }
         }
 
         void Run() {

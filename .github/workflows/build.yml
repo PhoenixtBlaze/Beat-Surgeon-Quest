@@ -111,4 +111,4 @@ jobs:
             cp "$dir/BeatSurgeon.qmod" "BeatSurgeon-Quest-$game.qmod"
             gh release upload "$TAG" "BeatSurgeon-Quest-$game.qmod" --clobber
           done
-        env: { TAG: '${{ github.event.release.tag_name }}', GH_TOKEN: '${{ github.token }}' }
+        env: { TAG: '${{ github.event.release.tag_name }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
