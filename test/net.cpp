@@ -1,0 +1,19 @@
+// Runs the mod's network code for the headset's processor against the real servers, without a login.
+#include "Net.hpp"
+#include <cstdio>
+#include <cstring>
+
+int main() {
+    int bad = 0;
+    auto check = [&](char const* method, char const* url, int want, char const* body = "") {
+        auto reply = Surgeon::Net::Send(method, url, {}, body);
+        printf("%s %s %s: %d, expected %d\n", reply.status == want ? "ok " : "BAD", method, url, reply.status, want);
+        bad += reply.status != want;
+    };
+    check("GET", "https://phoenixblaze0.duckdns.org/token?state=quest-build-check", 404);
+    check("GET", "https://api.twitch.tv/helix/users", 401);
+    check("PATCH", "https://api.twitch.tv/helix/channel_points/custom_rewards?broadcaster_id=1&id=1", 401, "{\"is_enabled\":false}");
+    check("GET", "https://wrong.host.badssl.com/", 0); // a server that isn't who it says it is
+    check("GET", "https://self-signed.badssl.com/", 0);
+    return bad;
+}
