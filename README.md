@@ -8,9 +8,9 @@ The idea, the effects and their settings are Phoenix's work. If you enjoy it, su
 
 1. Mod Beat Saber 1.40.8 with ModsBeforeFriday.
 2. Download `BeatSurgeon-Quest-1.40.8.qmod` from [Releases](https://github.com/iamgage/Beat-Surgeon-Quest-/releases) and upload it there. It installs what it needs by itself.
-3. In game, open **Beat Surgeon** in the mods menu on the left, type your Twitch channel and press **Connect**. Chat commands need no login.
+3. In game, open **Beat Surgeon** in the mods menu on the left. Under **Live Services**, press the channel box, type your Twitch channel and press **Done**. Chat commands need no login.
 
-No stream? Turn on **Try every effect in the next map** and play any unranked map.
+No stream? Turn on **Try every effect in the next map** under **Settings** and play any unranked map.
 
 ## Commands
 
@@ -32,7 +32,7 @@ Faster and super fast start switched off, like on PC. Commands are blocked on ma
 
 Bits, subs, gift subs and raids show up by themselves once you are connected to your chat: names float past and your next cuts spray sparkles. Events that arrive in the menu or on a ranked map wait for your next unranked map.
 
-Press **Sign in with Twitch** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept in the game's private folder on your headset. Channel points need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
+Press **Connect Twitch** under **Live Services** to also get follows, chat replies and channel point rewards. The login goes through Phoenix's server like on PC, with his permission, and is kept in the game's private folder on your headset. Set up rewards under **Points**; they need an Affiliate or Partner channel. Viewers get their points back when an effect can't start.
 
 If you or the viewer supports Beat Surgeon, chat can also use `!glitter <bits>`, `!raid <raiders>`, `!smsg <text>`, `!subcubes <notes>` and `!fmsg <text>`.
 
@@ -41,5 +41,7 @@ If you or the viewer supports Beat Surgeon, chat can also use `!glitter <bits>`,
 YouTube chat, the Patreon login and Multiplayer+.
 
 ## Credits
+
+The icons and the menu design are from Beat Surgeon for PC by PhoenixBlaze0.
 
 Checking supporter passes uses [ed25519](https://github.com/orlp/ed25519) by Orson Peters.
