@@ -60,12 +60,12 @@ jobs:
       - name: Check the login servers can be reached
         continue-on-error: true # someone else's server being down shouldn't stop a build
         run: |
-          sudo apt-get install -y qemu-user-static >/dev/null
+          sudo apt-get update -qq; sudo apt-get install -y qemu-user >/dev/null
           bin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$bin/aarch64-linux-android24-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -o /tmp/net
           sudo mkdir -p /system/etc/security/cacerts && sudo cp -L /etc/ssl/certs/*.pem /system/etc/security/cacerts/
           python3 test/proxy.py & sleep 1
-          https_proxy=http://127.0.0.1:8899 qemu-aarch64-static /tmp/net
+          https_proxy=http://127.0.0.1:8899 qemu-aarch64 /tmp/net
       - name: Pack
         run: |
           qpm qmod manifest
