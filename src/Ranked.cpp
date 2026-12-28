@@ -1,15 +1,16 @@
 #include "Ranked.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <map>
-#include <memory>
+#include <thread>
 
 #include "Config.hpp"
+#include "Net.hpp"
 #include "main.hpp"
 
 #include "beatsaber-hook/shared/rapidjson/include/rapidjson/document.h"
-#include "web-utils/shared/WebUtils.hpp"
 
 namespace Surgeon::Ranked {
     namespace {
@@ -49,17 +50,15 @@ namespace Surgeon::Ranked {
                 return;
             }
             waiting++;
-            WebUtils::URLOptions options(url, std::string("BeatSurgeonQuest/" VERSION " (+https://github.com/iamgage/Beat-Surgeon-Quest-)"), 10);
-            options.noEscape = true;
-            WebUtils::GetAsync<WebUtils::StringResponse>(options, [mine = turn, key, read](WebUtils::StringResponse response) {
+            std::thread([mine = turn, key, url, read]() {
                 bool answered = false, yes = false;
                 Guard("Reading a ranked check", [&]() {
-                    int code = response.get_HttpCode();
-                    answered = code == 404; // that site doesn't know the map
-                    if (!response.IsSuccessful() || !response.responseData)
+                    auto reply = Net::Send("GET", url, {});
+                    answered = reply.status == 404; // that site doesn't know the map
+                    if (!reply.Good())
                         return;
                     rapidjson::Document d;
-                    d.Parse(response.responseData->c_str());
+                    d.Parse(reply.body.c_str());
                     if (d.HasParseError())
                         return;
                     yes = read(d);
@@ -75,7 +74,7 @@ namespace Surgeon::Ranked {
                     if (waiting == 0)
                         logger.info("This map is {}", ranked ? "ranked, so commands are blocked" : "not ranked");
                 });
-            });
+            }).detach();
         }
     }
 

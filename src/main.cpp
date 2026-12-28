@@ -2,6 +2,7 @@
 
 #include "Account.hpp"
 #include "Config.hpp"
+#include "Net.hpp"
 #include "Twitch.hpp"
 
 #include "bsml/shared/BSML.hpp"
@@ -22,7 +23,8 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) noe
 
 extern "C" __attribute__((visibility("default"))) void late_load() noexcept {
     Paper::Logger::RegisterFileContextId("BeatSurgeon");
-    il2cpp_functions::Init();
+    Surgeon::StartIl2cpp();
+    Surgeon::Net::Start();
     BSML::Init();
     custom_types::Register::AutoRegister();
     Surgeon::InstallHooks();

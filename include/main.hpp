@@ -3,7 +3,7 @@
 #include <exception>
 #include <functional>
 
-#include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
+#include "Compat.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 inline constexpr auto logger = Paper::ConstLoggerContext("BeatSurgeon");

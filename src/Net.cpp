@@ -44,6 +44,8 @@ namespace Surgeon::Net {
         }
     }
 
+    void Start() { curl_global_init(CURL_GLOBAL_ALL); }
+
     Reply Send(char const* method, std::string const& url, std::vector<std::string> const& headers, std::string const& body) {
         Reply reply;
         auto curl = curl_easy_init();

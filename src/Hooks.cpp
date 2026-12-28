@@ -3,9 +3,10 @@
 #include "Ranked.hpp"
 #include "main.hpp"
 
-#include "beatsaber-hook/shared/utils/hooking.hpp"
-
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#if GAME != 1408
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
+#endif
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/GameplayCoreInstaller.hpp"
@@ -17,7 +18,8 @@ using namespace GlobalNamespace;
 
 MAKE_HOOK_MATCH(MapLoads, &GameplayCoreInstaller::InstallBindings, void, GameplayCoreInstaller* self) {
     MapLoads(self);
-    Surgeon::Guard("Starting a map", [&]() {
+    Surgeon::Guard("Starting a map", []() { Surgeon::Effects::MapLoaded(); });
+    Surgeon::Guard("Checking a map", [&]() {
         std::string hash, mode;
         int difficulty = -1;
         if (auto data = self->_sceneSetupData) {
@@ -26,11 +28,15 @@ MAKE_HOOK_MATCH(MapLoads, &GameplayCoreInstaller::InstallBindings, void, Gamepla
             std::string id = key.levelId ? static_cast<std::string>(key.levelId) : "";
             if (id.starts_with(prefix) && id.size() >= prefix.size() + 40)
                 hash = id.substr(prefix.size(), 40);
+#if GAME == 1408
             if (key.beatmapCharacteristic)
                 mode = static_cast<std::string>(key.beatmapCharacteristic->get_serializedName());
+#else
+            if (key.characteristic.value__ <= BeatmapCharacteristic::Degree90.value__) // others are only added by mods and never ranked
+                mode = static_cast<std::string>(BeatmapCharacteristicExtensions::SerializedName(key.characteristic));
+#endif
             difficulty = (int) key.difficulty.value__;
         }
-        Surgeon::Effects::MapLoaded();
         Surgeon::Ranked::Check(hash, mode, difficulty);
     });
 }

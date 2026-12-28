@@ -8,3 +8,7 @@ mod.json
 *.qmod
 ndkpath.txt
 toolchain.json
+/qpm.json
+/qpm2.json
+qpm2.shared.json
+game.txt

@@ -8,84 +8,90 @@ permissions:
   contents: write
 jobs:
   build:
+    name: Beat Saber ${{ matrix.game }}
     runs-on: ubuntu-latest
-    env: { GH_TOKEN: '${{ github.token }}' }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { game: 1.40.8, full: 1.40.8_7379, ndk: r27c }
+          - { game: 1.45.3, full: 1.45.3_30054, ndk: r29 }
+          - { game: 1.47.0, full: 1.47.0_38915, ndk: '' }
+    env: { GH_TOKEN: '${{ github.token }}', GAME: '${{ matrix.game }}', FULL: '${{ matrix.full }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: seanmiddleditch/gha-setup-ninja@v5
+      - run: tools/setup.sh "$GAME"
       - uses: nttld/setup-ndk@v1
+        if: matrix.ndk != ''
         id: ndk
-        with: { ndk-version: r27c, link-to-sdk: true }
-      - name: Install QPM
+        with: { ndk-version: '${{ matrix.ndk }}', link-to-sdk: true }
+      - name: Get the libraries
+        if: matrix.ndk != ''
         run: |
+          echo "NDK=${{ steps.ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
           echo "${{ steps.ndk.outputs.ndk-path }}" > ndkpath.txt
           mkdir /tmp/qpm && cd /tmp/qpm
           gh release download v1.5.11 --repo QuestPackageManager/QPM.CLI --pattern '*linux*'
           for f in *.zip; do [ -e "$f" ] && unzip -oq "$f"; done
           found=$(find . -type f -name 'qpm*' ! -name '*.zip' ! -name '*.d*' | head -1)
           sudo install -m 755 "$found" /usr/local/bin/qpm && qpm --version
-      - run: qpm restore --update || qpm restore
+          cd "$GITHUB_WORKSPACE" && { qpm restore --update || qpm restore; }
+      - name: Get the libraries (qpm2)
+        if: matrix.ndk == ''
+        uses: Fernthedev/qpm-action@v2
+        with: { workflow_token: '${{ github.token }}', restore: true, cache: true, resolve_ndk: true }
+      - name: Get curl (qpm2)
+        if: matrix.ndk == ''
+        run: |
+          ndk=$(cat ndkpath.txt 2>/dev/null || true); [ -d "$ndk" ] || ndk=$(qpm2 ndk resolve 2>/dev/null | tail -1); [ -d "$ndk" ] || ndk="$ANDROID_NDK_HOME"
+          echo "NDK $ndk"; echo "NDK=$ndk" >> "$GITHUB_ENV"
+          curl -sfL --retry 3 -o extern/libs/libcurl.a https://github.com/darknight1050/openssl-curl-android/releases/download/v8.5.0/libcurl.a
+          echo "79f931c1eabdf5cdfa4be6c55110dff3048aaef004539a040f4c22a1309f9b17  extern/libs/libcurl.a" | sha256sum -c
+          git clone -q --depth 1 -b curl-8_5_0 https://github.com/curl/curl /tmp/curl
+          mkdir -p extern/includes/libcurl && cp -r /tmp/curl/include/curl extern/includes/libcurl/shared
       - name: Build
         run: |
-          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
-            -DCMAKE_TOOLCHAIN_FILE="${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake"
+          cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
           cmake --build build -j"$(nproc)" -- -k 0
           cp build/libbeat-surgeon.so symbols.so
-          "${{ steps.ndk.outputs.ndk-path }}"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/libbeat-surgeon.so
-      - name: Check the headset can load it
-        run: |
+          "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip build/libbeat-surgeon.so
           readelf -d build/libbeat-surgeon.so | grep NEEDED
-          # the login checks certificates from memory, which only some TLS libraries can do
-          strings build/libbeat-surgeon.so | grep -iE '^(OpenSSL|mbed TLS|BoringSSL|libcurl)[ /][0-9]' | sort -u | head
-          ls -la extern/libs
-          nm -D --defined-only build/libbeat-surgeon.so | grep -E ' (setup|late_load)$'
-          ! nm -D --undefined-only build/libbeat-surgeon.so | grep -i A64Hook
-          # everything it needs has to exist in the oldest mods it accepts, or the game refuses to load it
-          get() { curl -sfL --retry 3 -o /tmp/m.zip "https://github.com/$1" && unzip -oq /tmp/m.zip '*.so' -d /tmp/mods; }
-          get bsq-ports/Quest-BSML/releases/download/v0.4.55/BSML.qmod
-          get QuestPackageManager/Il2CppQuestTypePatching/releases/download/v0.18.3/CustomTypes.qmod
-          get Metalit/MetaCore/releases/download/v1.6.3/MetaCore.qmod
-          get bsq-ports/SongDetails/releases/download/v1.0.4/SongDetails.qmod
-          get Fernthedev/paperlog/releases/download/v4.6.4/paper2_scotland2.qmod
-          get RedBrumbler/WebUtils/releases/download/v0.6.7/WebUtils.qmod
-          get bsq-legacy/beatsaber-hook-legacy/releases/download/v6.4.4/beatsaber-hook.qmod
-          find /tmp/mods -name '*.so'
-          sys="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/24"
-          { find /tmp/mods -name '*.so'; ls "$sys"/lib{c,m,dl,log,z}.so extern/libs/libsl2.so; } | xargs -n1 nm -D --defined-only | awk '{print $NF}' | sed 's/@.*//' | sort -u > /tmp/have
-          nm -D --undefined-only build/libbeat-surgeon.so | awk '$1=="U"{print $2}' | sed 's/@.*//' | sort -u > /tmp/need
-          wc -l < /tmp/need
-          comm -23 /tmp/need /tmp/have > /tmp/missing
-          if [ -s /tmp/missing ]; then echo "::error::Missing in the installed mods"; c++filt < /tmp/missing; exit 1; fi
-          echo "ok everything the mod needs is there"
       - name: Check the login servers can be reached
         continue-on-error: true # someone else's server being down shouldn't stop a build
         run: |
           sudo apt-get update -qq; sudo apt-get install -y qemu-user >/dev/null
-          bin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          "$bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -ldl -Wl,--wrap=curl_easy_perform -o /tmp/net
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" -std=c++20 -static -DVERSION='"test"' -Itest/stub -Iinclude -Iextern/includes test/net.cpp src/Net.cpp extern/libs/libcurl.a -lz -ldl -Wl,--wrap=curl_easy_perform -o /tmp/net
           sudo mkdir -p /system/etc/security/cacerts && sudo cp -L /etc/ssl/certs/*.pem /system/etc/security/cacerts/
-          for h in phoenixblaze0.duckdns.org api.twitch.tv wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h:443:$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
-          echo "$ADDRESSES"
+          for h in phoenixblaze0.duckdns.org api.twitch.tv api.beatleader.xyz scoresaber.com api.accsaberreloaded.com wrong.host.badssl.com self-signed.badssl.com; do ADDRESSES="$ADDRESSES $h:443:$(getent ahostsv4 $h | awk 'NR==1{print $1}')"; done
           ADDRESSES="$ADDRESSES" qemu-aarch64 /tmp/net
       - name: Pack
         run: |
-          qpm qmod manifest
-          qpm qmod zip BeatSurgeon.qmod
+          if [ -f qpm2.json ]; then
+            qpm2 qmod zip --help || true
+            qpm2 qmod zip --skip_build BeatSurgeon.qmod || qpm2 qmod zip --no-build BeatSurgeon.qmod || qpm2 qmod zip BeatSurgeon.qmod
+          else
+            qpm qmod manifest
+            qpm qmod zip BeatSurgeon.qmod
+          fi
           # built against the oldest logging library so it loads with that one and with every newer one
           unzip -oq BeatSurgeon.qmod mod.json -d /tmp/pack && sed -i 's/"=4.6.4"/"^4.6.4"/' /tmp/pack/mod.json
-          grep -F '"^4.6.4"' /tmp/pack/mod.json && ! grep -F '"=' /tmp/pack/mod.json
+          ! grep -F '"=' /tmp/pack/mod.json
           (cd /tmp/pack && zip -q "$OLDPWD/BeatSurgeon.qmod" mod.json)
-          unzip -p BeatSurgeon.qmod mod.json
-          unzip -l BeatSurgeon.qmod
-          test "$(unzip -Z1 BeatSurgeon.qmod | sort | tr '\n' ' ')" = "libbeat-surgeon.so mod.json "
+          unzip -p BeatSurgeon.qmod mod.json; unzip -l BeatSurgeon.qmod
+      - name: Check the headset can load it
+        run: |
+          python3 tools/check.py BeatSurgeon.qmod "$FULL" "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" \
+            "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/24" $(ls extern/libs/libsl2.so extern/libs/*scotland2.so 2>/dev/null | grep -v paper)
       - uses: actions/upload-artifact@v4
-        with: { name: BeatSurgeon-Quest, path: BeatSurgeon.qmod }
+        with: { name: 'BeatSurgeon-Quest-${{ matrix.game }}', path: BeatSurgeon.qmod }
       - uses: actions/upload-artifact@v4
-        with: { name: symbols, path: symbols.so }
+        with: { name: 'symbols-${{ matrix.game }}', path: symbols.so }
       - name: Attach the qmod to the release
         if: github.event_name == 'release'
         run: |
           for i in $(seq 12); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 10; done
-          cp BeatSurgeon.qmod BeatSurgeon-Quest-1.40.8.qmod
-          gh release upload "$TAG" BeatSurgeon-Quest-1.40.8.qmod --clobber
+          cp BeatSurgeon.qmod "BeatSurgeon-Quest-$GAME.qmod"
+          gh release upload "$TAG" "BeatSurgeon-Quest-$GAME.qmod" --clobber
         env: { TAG: '${{ github.event.release.tag_name }}' }

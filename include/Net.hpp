@@ -3,8 +3,10 @@
 #include <string>
 #include <vector>
 
-// Web requests for the Twitch login. Only the login's own thread uses this.
+// Web requests. They wait for the answer, so never call Send from the game's main thread.
 namespace Surgeon::Net {
+    // Once, before anything else here
+    void Start();
     struct Reply {
         int status = 0; // 0 when the server could not be reached
         std::string body;

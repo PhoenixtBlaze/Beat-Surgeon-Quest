@@ -8,12 +8,17 @@
 #include <list>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "Ranked.hpp"
 #include "main.hpp"
 
+#if GAME == 1408
 #include "metacore/shared/game.hpp"
+#else
+#include "metacore-bs/shared/game.hpp"
+#endif
 
 #include "GlobalNamespace/BombExplosionEffect.hpp"
 #include "GlobalNamespace/BombNoteController.hpp"
@@ -102,6 +107,7 @@ namespace Surgeon::Effects {
         std::deque<std::string> banners;
         float bannerWait = 0;
 
+        using SongState = decltype(std::declval<AudioTimeSyncController&>().get_state());
         SafePtrUnity<AudioTimeSyncController> song;
         bool multiplayer = false;
         float clock = 0; // seconds the song has been playing
@@ -353,7 +359,7 @@ namespace Surgeon::Effects {
         }
     }
 
-    bool InMap() { return song && song->get_isActiveAndEnabled() && song->get_state().value__ != AudioTimeSyncController_State::Stopped.value__; }
+    bool InMap() { return song && song->get_isActiveAndEnabled() && song->get_state().value__ != SongState::Stopped.value__; }
     bool Multiplayer() { return multiplayer; }
 
     bool Rainbow(float seconds) {
@@ -464,7 +470,7 @@ namespace Surgeon::Effects {
     void AfterFrame(AudioTimeSyncController* audio) {
         if (!song || song.ptr() != audio)
             song = audio;
-        if (audio->get_state().value__ != AudioTimeSyncController_State::Playing.value__)
+        if (audio->get_state().value__ != SongState::Playing.value__)
             return;
         float passed = Time::get_deltaTime(), now = audio->get_songTime();
         clock += passed;
@@ -528,7 +534,7 @@ namespace Surgeon::Effects {
         int color = data->get_colorType().value__;
         if (color == ColorType::None.value__)
             return;
-        auto big = il2cpp_utils::try_cast<GameNoteController>(controller).value_or(nullptr);
+        auto big = As<GameNoteController>(controller);
         bool bomb = big && !bombs.empty() && !bombNote && bombWait <= 0 && data->get_gameplayType().value__ == NoteData_GameplayType::Normal.value__;
         if (rainbowLeft <= 0 && colorLeft <= 0 && ghostLeft <= 0 && disappearLeft <= 0 && !bomb)
             return;
