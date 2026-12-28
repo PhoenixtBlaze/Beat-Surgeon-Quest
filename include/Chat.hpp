@@ -8,6 +8,12 @@
 namespace Surgeon::Chat {
     // Main thread only
     void Handle(Twitch::Message const& message);
+    // A command the Multiplayer+ host already accepted. Skips the local permission check.
+    void ApplySynced(Twitch::Message const& message);
+    // Integration API and other trusted callers. Empty when it started.
+    std::string Invoke(Twitch::Message const& message, bool respectChatPermissions);
+    // Runs at most 3 queued commands a second. Main thread only.
+    void Tick();
     // Something bought with channel points. Empty when it started, otherwise why not.
     std::string Redeem(Command which, std::string const& user);
     // Set by moderators with !surgeon disable, until !surgeon enable or a restart

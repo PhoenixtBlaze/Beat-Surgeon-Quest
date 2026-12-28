@@ -11,8 +11,16 @@ namespace Surgeon::Account {
     void SignOut();
     std::string Status();
     bool SignedIn();
+    std::string Login();
+    // For EventSub and reward sync. Empty when signed out. Never log this.
+    std::string Access();
+    std::string UserId();
+    void NoteReward(std::string const& id);
+    void PauseRewards();
+    void ResumeRewards();
     // The streamer supports Beat Surgeon
     bool Supporter();
+    int Tier();
     // Asks the server if a viewer does. The answer comes back on the main thread.
     void AskSupporter(std::string userId, std::function<void(bool)> answer);
     // Brings the channel point rewards in line with the settings. Main thread only.

@@ -2,9 +2,8 @@
 
 #include "Twitch.hpp"
 
-#include <netdb.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include <dlfcn.h>
+#include <jni.h>
 
 #include <algorithm>
 #include <atomic>
@@ -18,6 +17,7 @@
 
 #include "Chat.hpp"
 #include "Events.hpp"
+#include "Sub.hpp"
 #include "main.hpp"
 
 namespace Surgeon::Twitch {
@@ -25,7 +25,59 @@ namespace Surgeon::Twitch {
         std::atomic<int> turn = 0; // a new connection makes the old one stop
         std::mutex lock;
         std::string status = "Not connected";
-        int openSocket = -1;
+        jobject openSocket = nullptr; // global ref to the live SSLSocket
+
+        JavaVM* Vm() {
+            static JavaVM* vm = []() -> JavaVM* {
+                JavaVM* found = nullptr;
+                jsize count = 0;
+                auto get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(RTLD_DEFAULT, "JNI_GetCreatedJavaVMs");
+                if (!get) {
+                    if (void* art = dlopen("libart.so", RTLD_NOW))
+                        get = (jint(*)(JavaVM**, jsize, jsize*)) dlsym(art, "JNI_GetCreatedJavaVMs");
+                }
+                if (get)
+                    get(&found, 1, &count);
+                return count > 0 ? found : nullptr;
+            }();
+            return vm;
+        }
+
+        JNIEnv* Env() {
+            auto vm = Vm();
+            if (!vm)
+                return nullptr;
+            JNIEnv* env = nullptr;
+            if (vm->GetEnv((void**) &env, JNI_VERSION_1_6) == JNI_OK)
+                return env;
+            return vm->AttachCurrentThread(&env, nullptr) == JNI_OK ? env : nullptr;
+        }
+
+        bool Ok(JNIEnv* env) {
+            if (!env->ExceptionCheck())
+                return true;
+            env->ExceptionClear();
+            return false;
+        }
+
+        struct Frame {
+            JNIEnv* env;
+            bool ok;
+            Frame(JNIEnv* env, jint size = 64) : env(env), ok(env && env->PushLocalFrame(size) == 0) {}
+            ~Frame() {
+                if (ok)
+                    env->PopLocalFrame(nullptr);
+            }
+        };
+
+        void Close(JNIEnv* env, jobject socket) {
+            if (!env || !socket)
+                return;
+            Frame frame(env);
+            env->CallVoidMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "close", "()V"));
+            Ok(env);
+            env->DeleteGlobalRef(socket);
+        }
 
         void Say(int mine, std::string text) {
             {
@@ -37,15 +89,44 @@ namespace Surgeon::Twitch {
             Later(RefreshMenus);
         }
 
-        bool Send(int s, std::string const& data) {
-            size_t at = 0;
-            while (at < data.size()) {
-                ssize_t sent = send(s, data.data() + at, data.size() - at, MSG_NOSIGNAL);
-                if (sent <= 0)
-                    return false;
-                at += (size_t) sent;
+        bool Send(JNIEnv* env, jobject socket, std::string const& data) {
+            Frame frame(env);
+            if (!frame.ok)
+                return false;
+            jobject out = env->CallObjectMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "getOutputStream", "()Ljava/io/OutputStream;"));
+            if (!Ok(env) || !out)
+                return false;
+            jbyteArray bytes = env->NewByteArray((jsize) data.size());
+            env->SetByteArrayRegion(bytes, 0, (jsize) data.size(), (jbyte const*) data.data());
+            jclass stream = env->FindClass("java/io/OutputStream");
+            env->CallVoidMethod(out, env->GetMethodID(stream, "write", "([B)V"), bytes);
+            env->CallVoidMethod(out, env->GetMethodID(stream, "flush", "()V"));
+            return Ok(env);
+        }
+
+        // Bytes read, 0 on timeout, -1 when the connection is gone
+        int Recv(JNIEnv* env, jobject socket, char* part, int size) {
+            Frame frame(env);
+            if (!frame.ok)
+                return -1;
+            jobject in = env->CallObjectMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "getInputStream", "()Ljava/io/InputStream;"));
+            if (!Ok(env) || !in)
+                return -1;
+            jbyteArray bytes = env->NewByteArray(size);
+            jint got = env->CallIntMethod(in, env->GetMethodID(env->FindClass("java/io/InputStream"), "read", "([B)I"), bytes);
+            if (env->ExceptionCheck()) {
+                auto thrown = env->ExceptionOccurred();
+                env->ExceptionClear();
+                jclass timeout = env->FindClass("java/net/SocketTimeoutException");
+                bool quiet = thrown && env->IsInstanceOf(thrown, timeout);
+                if (thrown)
+                    env->DeleteLocalRef(thrown);
+                return quiet ? 0 : -1;
             }
-            return true;
+            if (got <= 0)
+                return -1;
+            env->GetByteArrayRegion(bytes, 0, got, (jbyte*) part);
+            return got;
         }
 
         // Twitch writes spaces and a few others differently in tags
@@ -80,7 +161,7 @@ namespace Surgeon::Twitch {
         void Read(std::string const& line) {
             if (line[0] == '@' && line.find(" :tmi.twitch.tv USERNOTICE #") == line.find(' ')) {
                 auto tags = Tags(line.substr(1, line.find(' ') - 1));
-                if (!Elsewhere(tags))
+                if (!Elsewhere(tags) && !Sub::Live())
                     Later([tags]() {
                         if (auto event = Events::Read(tags))
                             Events::Add(*event);
@@ -107,53 +188,86 @@ namespace Surgeon::Twitch {
                 if (line[prefix] == ':' && bang != std::string::npos)
                     m.user = line.substr(prefix + 1, bang - prefix - 1);
             }
-            auto badges = "," + tags["badges"];
-            m.broadcaster = badges.find(",broadcaster/") != std::string::npos;
-            m.mod = tags["mod"] == "1" || badges.find(",moderator/") != std::string::npos || badges.find(",lead_moderator/") != std::string::npos;
-            m.vip = badges.find(",vip/") != std::string::npos;
-            m.sub = tags["subscriber"] == "1" || badges.find(",founder/") != std::string::npos;
-            if (int bits = std::atoi(tags["bits"].c_str()); bits > 0 && !Elsewhere(tags))
+            bool broadcaster = false, moderator = false, vip = false, founder = false;
+            for (size_t at = 0; at < tags["badges"].size();) {
+                size_t end = std::min(tags["badges"].find(',', at), tags["badges"].size());
+                auto badge = tags["badges"].substr(at, end - at);
+                auto name = badge.substr(0, badge.find('/'));
+                broadcaster |= name == "broadcaster";
+                moderator |= name == "moderator" || name == "lead_moderator";
+                vip |= name == "vip";
+                founder |= name == "founder";
+                at = end + 1;
+            }
+            m.broadcaster = broadcaster;
+            m.mod = tags["mod"] == "1" || moderator;
+            m.vip = vip;
+            m.sub = tags["subscriber"] == "1" || founder;
+            bool elsewhere = Elsewhere(tags);
+            if (int bits = std::atoi(tags["bits"].c_str()); bits > 0 && !elsewhere)
                 Later([bits]() { Events::Add(Events::Bits(bits)); });
-            if (m.text.find('!') != std::string::npos)
+            if (!elsewhere && m.text.find('!') != std::string::npos)
                 Later([m]() { Chat::Handle(m); });
         }
 
-        int Dial() {
-            addrinfo hints{}, *found = nullptr;
-            hints.ai_socktype = SOCK_STREAM;
-            hints.ai_family = AF_UNSPEC;
-            if (getaddrinfo("irc.chat.twitch.tv", "6667", &hints, &found) != 0)
-                return -1;
-            int s = -1;
-            for (auto at = found; at; at = at->ai_next) {
-                s = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
-                if (s < 0)
-                    continue;
-                timeval wait{60, 0};
-                setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait);
-                setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &wait, sizeof wait);
-                if (connect(s, at->ai_addr, at->ai_addrlen) == 0)
-                    break;
-                close(s);
-                s = -1;
-            }
-            freeaddrinfo(found);
-            return s;
+        jobject Dial() {
+            auto env = Env();
+            if (!env)
+                return nullptr;
+            Frame frame(env, 64);
+            if (!frame.ok)
+                return nullptr;
+            jclass contextClass = env->FindClass("javax/net/ssl/SSLContext");
+            jobject context = env->CallStaticObjectMethod(contextClass, env->GetStaticMethodID(contextClass, "getDefault", "()Ljavax/net/ssl/SSLContext;"));
+            if (!Ok(env) || !context)
+                return nullptr;
+            jobject factory = env->CallObjectMethod(context, env->GetMethodID(contextClass, "getSocketFactory", "()Ljavax/net/ssl/SSLSocketFactory;"));
+            if (!Ok(env) || !factory)
+                return nullptr;
+            jclass factoryClass = env->FindClass("javax/net/ssl/SSLSocketFactory");
+            // Connect the plain socket first, then require the certificate name before the handshake.
+            jobject socket = env->CallObjectMethod(factory, env->GetMethodID(factoryClass, "createSocket", "()Ljava/net/Socket;"));
+            if (!Ok(env) || !socket)
+                return nullptr;
+            auto fail = [&]() {
+                env->CallVoidMethod(socket, env->GetMethodID(env->GetObjectClass(socket), "close", "()V"));
+                Ok(env);
+                return nullptr;
+            };
+            jclass addressClass = env->FindClass("java/net/InetSocketAddress");
+            jobject address = env->NewObject(addressClass, env->GetMethodID(addressClass, "<init>", "(Ljava/lang/String;I)V"), env->NewStringUTF("irc.chat.twitch.tv"), 6697);
+            env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "connect", "(Ljava/net/SocketAddress;)V"), address);
+            if (!Ok(env))
+                return fail();
+            jclass socketClass = env->FindClass("javax/net/ssl/SSLSocket");
+            jobject params = env->CallObjectMethod(socket, env->GetMethodID(socketClass, "getSSLParameters", "()Ljavax/net/ssl/SSLParameters;"));
+            if (!Ok(env) || !params)
+                return fail();
+            env->CallVoidMethod(params, env->GetMethodID(env->FindClass("javax/net/ssl/SSLParameters"), "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), env->NewStringUTF("HTTPS"));
+            env->CallVoidMethod(socket, env->GetMethodID(socketClass, "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V"), params);
+            env->CallVoidMethod(socket, env->GetMethodID(socketClass, "startHandshake", "()V"));
+            env->CallVoidMethod(socket, env->GetMethodID(env->FindClass("java/net/Socket"), "setSoTimeout", "(I)V"), 60000);
+            if (!Ok(env))
+                return fail();
+            return env->NewGlobalRef(socket);
         }
 
         // Reads until the connection drops. True when it had joined the channel.
-        bool Listen(int s, std::string const& channel, int mine) {
+        bool Listen(jobject s, std::string const& channel, int mine) {
+            auto env = Env();
+            if (!env)
+                return false;
             std::mt19937 random(std::random_device{}());
-            if (!Send(s, "CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan" + std::to_string(10000 + random() % 80000) + "\r\nJOIN #" + channel + "\r\n"))
+            if (!Send(env, s, "CAP REQ :twitch.tv/tags twitch.tv/commands\r\nPASS SCHMOOPIIE\r\nNICK justinfan" + std::to_string(10000 + random() % 80000) + "\r\nJOIN #" + channel + "\r\n"))
                 return false;
             bool joined = false, asked = false;
             std::string buffer;
             char part[4096];
             while (mine == turn) {
-                ssize_t got = recv(s, part, sizeof part, 0);
-                if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && !asked) {
+                int got = Recv(env, s, part, sizeof part);
+                if (got == 0 && !asked) {
                     // a quiet chat is normal, so ask Twitch if it is still there before giving up on it
-                    if (!Send(s, "PING :surgeon\r\n"))
+                    if (!Send(env, s, "PING :surgeon\r\n"))
                         break;
                     asked = true;
                     continue;
@@ -167,7 +281,7 @@ namespace Surgeon::Twitch {
                     if (line.empty())
                         continue;
                     if (line.starts_with("PING"))
-                        Send(s, "PONG" + line.substr(4) + "\r\n");
+                        Send(env, s, "PONG" + line.substr(4) + "\r\n");
                     else if (!joined && line.find(" ROOMSTATE #") != std::string::npos) { // only sent for channels that exist
                         joined = true;
                         logger.info("Reading the chat of {}", channel);
@@ -186,8 +300,8 @@ namespace Surgeon::Twitch {
         void Run(std::string channel, int mine) {
             int wait = 2;
             while (mine == turn) {
-                int s = Dial();
-                if (s >= 0) {
+                jobject s = Dial();
+                if (s) {
                     bool current;
                     {
                         std::lock_guard guard(lock);
@@ -197,10 +311,11 @@ namespace Surgeon::Twitch {
                     }
                     if (current && Listen(s, channel, mine))
                         wait = 2;
+                    auto env = Env();
                     std::lock_guard guard(lock);
                     if (openSocket == s)
-                        openSocket = -1;
-                    close(s);
+                        openSocket = nullptr;
+                    Close(env, s);
                 }
                 if (mine != turn)
                     return;
@@ -214,9 +329,11 @@ namespace Surgeon::Twitch {
         int Stop(std::string text) {
             std::lock_guard guard(lock);
             int mine = ++turn;
-            if (openSocket >= 0)
-                shutdown(openSocket, SHUT_RDWR); // wakes the old thread, which closes it
-            openSocket = -1;
+            if (openSocket) {
+                if (auto env = Env())
+                    env->CallVoidMethod(openSocket, env->GetMethodID(env->GetObjectClass(openSocket), "close", "()V"));
+                openSocket = nullptr; // the reading thread deletes the global ref
+            }
             status = std::move(text);
             return mine;
         }
@@ -234,8 +351,14 @@ namespace Surgeon::Twitch {
     }
 
     void Connect(std::string const& channel) {
-        int mine = Stop("Connecting to " + channel);
-        std::thread([channel, mine]() { Guard("Reading chat", [&]() { Run(channel, mine); }); }).detach();
+        auto clean = Clean(channel);
+        if (clean.empty()) {
+            Stop("That channel name cannot be used");
+            RefreshMenus();
+            return;
+        }
+        int mine = Stop("Connecting to " + clean);
+        std::thread([clean, mine]() { Guard("Reading chat", [&]() { Run(clean, mine); }); }).detach();
         RefreshMenus();
     }
 

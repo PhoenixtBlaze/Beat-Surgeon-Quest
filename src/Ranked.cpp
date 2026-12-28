@@ -6,6 +6,7 @@
 #include <map>
 #include <thread>
 
+#include "Account.hpp"
 #include "Config.hpp"
 #include "Net.hpp"
 #include "main.hpp"
@@ -55,6 +56,12 @@ namespace Surgeon::Ranked {
                 Guard("Reading a ranked check", [&]() {
                     auto reply = Net::Send("GET", url, {});
                     answered = reply.status == 404; // that site doesn't know the map
+                    if (!reply.Good() && url.find("accsaberreloaded.com") != std::string::npos) {
+                        auto fallback = url;
+                        fallback.replace(fallback.find("api.accsaberreloaded.com"), std::string("api.accsaberreloaded.com").size(), "api.accsaber.com");
+                        reply = Net::Send("GET", fallback, {});
+                        answered = reply.status == 404;
+                    }
                     if (!reply.Good())
                         return;
                     rapidjson::Document d;
@@ -71,14 +78,18 @@ namespace Surgeon::Ranked {
                         return; // another map by now
                     waiting--;
                     ranked |= yes;
-                    if (waiting == 0)
+                    if (waiting == 0) {
                         logger.info("This map is {}", ranked ? "ranked, so commands are blocked" : "not ranked");
+                        if (ranked)
+                            Account::Say("BeatSurgeon detected a ranked map. All Commands and Channel Points disabled.");
+                    }
                 });
             }).detach();
         }
     }
 
     bool Blocks() { return config.protectRanked && (config.beatLeader || config.scoreSaber || config.accSaber) && (ranked || waiting > 0); }
+    bool Ranked() { return ranked && waiting == 0; }
 
     void Check(std::string hash, std::string mode, int difficulty) {
         turn++;

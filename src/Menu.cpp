@@ -5,9 +5,12 @@
 #include <utility>
 
 #include "Account.hpp"
+#include "Api.hpp"
 #include "Chat.hpp"
 #include "Config.hpp"
 #include "Effects.hpp"
+#include "Links.hpp"
+#include "Room.hpp"
 #include "Twitch.hpp"
 
 namespace Surgeon::Menu {
@@ -147,6 +150,8 @@ namespace Surgeon::Menu {
 
         void ConnectChat() {
             auto channel = Twitch::Clean(typed);
+            if (auto login = Account::Login(); !login.empty())
+                channel = login; // signed-in play stays on that account
             if (channel.empty()) {
                 notice = "Type your channel name first, like phoenixblaze0";
                 Refresh();
@@ -164,23 +169,31 @@ namespace Surgeon::Menu {
             Text(page, 25, 12, 80, 9, 4.5f, Account::Status, White, Side::Left, true);
             Button(page, 19, 23, 35, 8, "Connect Twitch", Account::SignIn, "Opens the browser to link your Twitch account, for channel points, follows and chat replies");
             Button(page, 56, 23, 35, 8, "Log Out Twitch", Account::SignOut, "Disconnect your linked Twitch account from Beat Surgeon");
-            Text(page, 6, 36, 18, 9, 5, []() { return "Chat:"; }, Grey);
-            Text(page, 25, 36, 80, 9, 4.5f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
+            Text(page, 6, 32, 98, 5, 3.2f, Links::YouTubeStatus, White, Side::Left, true);
+            Button(page, 6, 37, 46, 6, "Connect YouTube", Links::SignInYouTube, "Opens the browser to link YouTube live chat");
+            Button(page, 56, 37, 46, 6, "Log Out YouTube", Links::SignOutYouTube, "Disconnect YouTube");
+            Text(page, 6, 44, 98, 5, 3.2f, Links::PatreonStatus, White, Side::Left, true);
+            Button(page, 6, 49, 46, 6, "Connect Patreon", Links::SignInPatreon, "Opens the browser to link Patreon");
+            Button(page, 56, 49, 46, 6, "Log Out Patreon", Links::SignOutPatreon, "Disconnect Patreon");
+            Text(page, 6, 56, 18, 6, 4, []() { return "Chat:"; }, Grey);
+            Text(page, 25, 56, 80, 6, 3.4f, []() { return notice.empty() ? Twitch::Status() : notice; }, White, Side::Left, true);
             typed = config.channel;
-            Text(page, 6, 47, 28, 8, 4, []() { return "Twitch channel"; });
-            Field(page, 35, 47, 69, []() { return typed.empty() ? "Press to type" : typed; }, [keyboard]() {
+            Text(page, 6, 63, 28, 6, 3.6f, []() { return "Twitch channel"; });
+            Field(page, 35, 63, 69, []() { return typed.empty() ? "Press to type" : typed; }, [keyboard]() {
                 Type(keyboard, "Your Twitch channel", typed, 25, [](std::string text) {
                     typed = text;
                     ConnectChat();
                 });
             });
-            Button(page, 19, 57, 35, 8, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
-            Button(page, 56, 57, 35, 8, "Stop Reading", []() {
+            Button(page, 19, 71, 35, 7, "Read Chat", ConnectChat, "Reads the chat of this channel. Commands, bits, subs and raids need no login");
+            Button(page, 56, 71, 35, 7, "Stop Reading", []() {
                 notice.clear();
                 config.connect = false;
                 config.Save();
                 Twitch::Disconnect();
             });
+            Text(page, 6, 79, 98, 5, 3.2f, Room::Status, Grey, Side::Middle, true);
+            Text(page, 6, 84, 98, 5, 3.2f, Api::Status, Grey, Side::Middle, true);
         }
 
         void ChatSettings(Node page) {
@@ -213,12 +226,14 @@ namespace Surgeon::Menu {
                     config.Save();
                 });
             });
+            Switch(page, 10, 68, 90, "Multiplayer+ effects", &Config::multiplayerEffects, "Lets effects run in a Multiplayer+ room after the room sync connects. Other multiplayer stays blocked");
+            Switch(page, 10, 76, 90, "Integration API", &Config::integrationApi, "Opens the local Integration API on this headset only. Off until you turn it on");
         }
     }
 
     void Main(Node view) {
         constexpr float W = 110;
-        auto page = Page(view, W, 76);
+        auto page = Page(view, W, 108);
         auto popup = PointPopup(view), keyboard = Keyboard(view);
         std::vector<Node> groups;
         for (int i = 0; i < 5; i++)
@@ -233,12 +248,12 @@ namespace Surgeon::Menu {
         ChatSettings(groups[3]);
         SurgeonSettings(groups[4], keyboard);
         Tabs(page, 0, 0, W, {"Commands", "Live Services", "Points", "Chat", "Settings"}, groups);
-        Credits(page, W, 68);
+        Credits(page, W, 100);
         Refresh();
     }
 
     void Cooldowns(Node view) {
-        auto page = Page(view, 96, 76);
+        auto page = Page(view, 96, 168);
         Text(page, 3, 0, 90, 7, 5, []() { return "Cooldowns (seconds)"; }, Gold, Side::Middle);
         Switch(page, 3, 7.5f, 90, "Only one speed command at a time", &Config::speedExclusive, "If on, !faster, !superfast and !slower cannot overlap");
         for (int i = 0; i < CommandCount; i++) {
@@ -251,6 +266,23 @@ namespace Surgeon::Menu {
                     Account::SyncRewards(true);
             });
         }
+        Text(page, 3, 76, 90, 6, 4, []() { return "Effect timing"; }, Gold, Side::Middle);
+        Stepper(page, 3, 83, 90, "Effect seconds", 5, 5, 120, []() { return config.effectSeconds; }, [](int value) { config.effectSeconds = value; Changed(); });
+        Stepper(page, 3, 90.5f, 90, "Flash brightness", 5, 1, 200, []() { return config.flashPower; }, [](int value) { config.flashPower = value; Changed(); });
+        Stepper(page, 3, 98, 90, "Flash hold", 1, 0, 10, []() { return config.flashHold; }, [](int value) { config.flashHold = value; Changed(); });
+        Stepper(page, 3, 105.5f, 90, "Flash fade", 1, 1, 10, []() { return config.flashFade; }, [](int value) { config.flashFade = value; Changed(); });
+        Stepper(page, 3, 113, 90, "Text seconds", 1, 2, 15, []() { return config.textSeconds; }, [](int value) { config.textSeconds = value; Changed(); });
+        Stepper(page, 3, 120.5f, 90, "Ghost lead", 5, 0, 100, []() { return config.ghostLead; }, [](int value) { config.ghostLead = value; Changed(); });
+        Stepper(page, 3, 128, 90, "Disappear lead", 5, 0, 100, []() { return config.disappearLead; }, [](int value) { config.disappearLead = value; Changed(); });
+        Text(page, 3, 136, 90, 6, 3.4f, []() { return Account::Supporter() ? "Supporter visuals" : "Supporter visuals need a supporter login"; }, Gold, Side::Middle);
+        Text(page, 3, 143, 90, 6, 3.2f, []() { return "Bomb font " + config.bombFont + ", explosion " + config.explosionStyle + ", raid cut " + config.raidCutStyle; }, Grey, Side::Middle, true);
+        Toggle(page, 3, 151, 90, "Note outline", []() { return config.outline; }, [](bool on) {
+            if (!Account::Supporter())
+                return;
+            config.outline = on;
+            Changed();
+        }, "Saved for supporters. The PC effect bundle is not part of this Quest build, so the outline style itself cannot load here");
+        Text(page, 3, 159, 90, 7, 3, []() { return "Extra bomb fonts, explosion styles and raid cuts come from the PC effect bundle, which this Quest build does not include."; }, Grey, Side::Middle, true);
         Refresh();
     }
 

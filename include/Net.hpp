@@ -14,4 +14,6 @@ namespace Surgeon::Net {
     };
     Reply Send(char const* method, std::string const& url, std::vector<std::string> const& headers, std::string const& body = "");
     std::string Escape(std::string const& text);
+    // Same headset certificates as Send. curl is a CURL*.
+    void Trust(void* curl);
 }

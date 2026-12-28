@@ -32,8 +32,19 @@ namespace Surgeon {
         bool speedExclusive = true; // one speed effect at a time
         bool everyone = true, vips = false, subs = false;
         bool protectRanked = true, beatLeader = true, scoreSaber = true, accSaber = true;
-        bool bitEffects = true, subEffects = true, followEffects = true, raidEffects = true;
+        bool bitEffects = false, subEffects = false, followEffects = false, raidEffects = false;
         bool replies = true; // write in chat, when signed in
+        bool multiplayerEffects = true;
+        bool integrationApi = false; // off until the player turns it on
+        int integrationPort = 47832;
+        std::string bombFont = "Default";
+        std::string explosionStyle = "Sparks";
+        std::string raidCutStyle = "Default";
+        bool outline = false;
+        int effectSeconds = 30;
+        int flashPower = 90, flashHold = 1, flashFade = 3;
+        int textSeconds = 5;
+        int ghostLead = 15, disappearLead = 30; // hundredths of a second before the hit
 
         Config();
         void Load();

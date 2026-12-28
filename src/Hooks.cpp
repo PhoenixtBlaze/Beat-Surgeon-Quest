@@ -1,4 +1,7 @@
+#include "Api.hpp"
+#include "Chat.hpp"
 #include "Effects.hpp"
+#include "Room.hpp"
 #include "Events.hpp"
 #include "Ranked.hpp"
 #include "main.hpp"
@@ -47,6 +50,9 @@ MAKE_HOOK_MATCH(SongFrame, &AudioTimeSyncController::Update, void, AudioTimeSync
     Surgeon::Guard("Running the effects", [&]() {
         Surgeon::Effects::AfterFrame(self);
         Surgeon::Events::Tick();
+        Surgeon::Chat::Tick();
+        Surgeon::Room::Tick();
+        Surgeon::Api::Apply();
     });
 }
 
