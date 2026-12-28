@@ -24,7 +24,7 @@
   "dependencies": [
     {
       "id": "beatsaber-hook",
-      "versionRange": "^9.5.3",
+      "versionRange": "^9.3.0",
       "additionalData": {}
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "id": "bsml",
-      "versionRange": "^0.6.5",
+      "versionRange": "^0.6.0",
       "additionalData": {}
     },
     {
@@ -49,7 +49,7 @@
     },
     {
       "id": "metacore-bs",
-      "versionRange": "^1.0.2",
+      "versionRange": "^1.0.1",
       "additionalData": {}
     },
     {

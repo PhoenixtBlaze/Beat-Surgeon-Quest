@@ -40,7 +40,7 @@ int main() {
         printf("%s GET %s: %d %.60s\n", ok ? "ok " : "BAD", url, reply.status, reply.body.c_str());
         bad += !ok;
     };
-    json("https://api.beatleader.xyz/leaderboards/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
+    json("https://api.beatleader.com/leaderboards/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
     json("https://scoresaber.com/api/leaderboard/by-hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be/info?difficulty=9&gameMode=SoloStandard");
     json("https://api.accsaberreloaded.com/v1/maps/hash/fda568fc27c20d21f8dc6f3709b49b5cc96723be");
     check("GET", "https://wrong.host.badssl.com/", 0); // a server that isn't who it says it is

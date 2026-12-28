@@ -91,7 +91,7 @@ namespace Surgeon::Ranked {
         auto key = hash + wantedMode + wantedDifficulty;
 
         if (config.beatLeader)
-            Ask(key + "bl", "https://api.beatleader.xyz/leaderboards/hash/" + hash, [=](Json const& o) {
+            Ask(key + "bl", "https://api.beatleader.com/leaderboards/hash/" + hash, [=](Json const& o) {
                 auto boards = Find(o, "leaderboards");
                 if (boards && boards->IsArray())
                     for (auto const& board : boards->GetArray()) {
